@@ -1,0 +1,81 @@
+/* The board: styled after the LED destination sign on the front of a bus */
+.board { background: var(--board); color: #fff; padding: calc(var(--top) + 20px) 20px 18px; flex: none; }
+.led { font-family: 'Doto', monospace; font-weight: 900; color: var(--amber); line-height: 1.1; overflow-wrap: anywhere; }
+.name { font-size: 27px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.sub { color: #c3ccd8; margin-top: 6px; }
+.big { padding-bottom: 36px; }
+.mins { font-size: 132px; margin-top: 16px; letter-spacing: -4px; }
+.mins small { font-size: 36px; letter-spacing: 0; margin-left: 14px; }
+
+.track { position: relative; height: 6px; border-radius: 3px; background: #3a4351; margin: 32px 10px 0; }
+.track i { position: absolute; top: 50%; transform: translate(-50%, -50%); border-radius: 50%; }
+.track .done { left: 0; top: 0; height: 100%; transform: none; border-radius: 3px; background: var(--amber); }
+.track .ring { width: 18px; height: 18px; border: 4px solid var(--amber); background: var(--board); }
+.track .bus { width: 22px; height: 22px; background: #fff; }
+
+main { flex: 1; overflow-y: auto; padding: 16px 20px 24px; display: flex; flex-direction: column; gap: 12px; }
+main > * { flex: none; }
+footer { flex: none; background: var(--card); border-top: 1px solid var(--line); padding: 12px 20px calc(var(--bottom) + 14px); display: grid; gap: 12px; }
+
+h2, label { font-size: 17px; font-weight: 600; }
+label { display: block; }
+h2 { margin-bottom: 8px; }
+.quiet { color: var(--soft); font-size: 16px; }
+.lead-line { font-size: 22px; line-height: 1.3; }
+.note { background: light-dark(#fff0cf, #3a2d0c); border-radius: 10px; padding: 10px 14px; }
+em { font-style: normal; font-weight: 600; color: var(--blue); }
+
+input { width: 100%; min-height: 52px; padding: 8px 14px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--card); }
+#bus { font-size: 22px; font-weight: 600; }
+input::placeholder { color: var(--soft); opacity: 0.7; font-weight: 400; }
+form { display: grid; gap: 8px; }
+.row { display: flex; gap: 8px; }
+
+.primary, .secondary { min-height: 52px; border-radius: 12px; border: 0; font-weight: 600; padding: 8px 18px; }
+.primary { background: var(--blue); color: var(--on-blue); font-size: 19px; min-height: 58px; }
+.primary:disabled { background: var(--line); color: var(--soft); cursor: default; }
+.secondary { background: var(--card); border: 1.5px solid var(--line); }
+.link { background: none; border: 0; color: var(--blue); font-weight: 600; min-height: 44px; padding: 0; text-align: left; white-space: nowrap; }
+
+.tabs { display: flex; background: var(--line); border-radius: 12px; padding: 3px; }
+.tabs button { flex: 1; min-height: 46px; border: 0; background: none; border-radius: 9px; font-weight: 600; padding: 0 12px; }
+.tabs button[aria-pressed='true'] { background: var(--card); }
+footer .tabs button[aria-pressed='true'] { background: var(--blue); color: var(--on-blue); }
+
+.list { list-style: none; padding: 0; background: var(--card); border-radius: 12px; overflow: hidden; }
+.list li + li { border-top: 1px solid var(--line); }
+.list button { width: 100%; min-height: 56px; padding: 9px 14px; border: 0; background: none; text-align: left; display: flex; flex-wrap: wrap; column-gap: 10px; align-items: baseline; align-content: center; }
+.list span { color: var(--soft); }
+
+.chosen { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+
+/* Stops hang off a single route line */
+.stops { list-style: none; padding: 0; }
+.stops li { position: relative; padding-left: 30px; }
+.stops li::before { content: ''; position: absolute; left: 9px; top: 0; bottom: 0; width: 4px; background: var(--blue); }
+.stops li:first-child::before { top: 50%; }
+.stops li:last-child::before { bottom: 50%; }
+.stops li::after { content: ''; position: absolute; left: 4px; top: 50%; width: 14px; height: 14px; margin-top: -7px; border-radius: 50%; background: var(--page); border: 3px solid var(--blue); box-sizing: border-box; }
+.stops .here::after { background: var(--blue); }
+.stops .picked::after { left: 0; width: 22px; height: 22px; margin-top: -11px; background: var(--amber); border-color: var(--board); }
+.stops button { width: 100%; min-height: 48px; padding: 6px 12px; text-align: left; border: 0; background: none; border-radius: 10px; display: flex; flex-wrap: wrap; column-gap: 10px; align-items: center; }
+.stops button:disabled { color: var(--soft); cursor: default; }
+.stops .picked button { background: var(--card); font-weight: 600; }
+
+.map { height: 320px; border-radius: 12px; background: var(--line); z-index: 0; }
+
+details { border-top: 1px solid var(--line); padding-top: 4px; }
+summary { font-weight: 600; min-height: 48px; display: list-item; align-content: center; }
+details > *:not(summary) { margin-bottom: 12px; }
+details .secondary { width: auto; }
+.check { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+
+.controls { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.stepper { display: flex; align-items: center; gap: 8px; }
+.stepper button { width: 46px; height: 46px; border-radius: 50%; border: 1.5px solid var(--line); background: var(--card); font-size: 24px; line-height: 1; }
+.stepper p { white-space: nowrap; min-width: 104px; text-align: center; }
+.stepper b { font-size: 20px; }
+@media (max-width: 379px) {
+  .stepper p { min-width: 66px; white-space: normal; line-height: 1.1; }
+  .controls { gap: 8px; }
+}

@@ -1,0 +1,29 @@
+@import '@fontsource/doto/900.css';
+@import '@fontsource-variable/anek-latin';
+
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#e9edf2, #0e1116);
+  --card: light-dark(#ffffff, #1b2028);
+  --ink: light-dark(#14181f, #eef1f5);
+  --soft: light-dark(#56606e, #a2acba);
+  --line: light-dark(#cfd6df, #323a46);
+  --blue: light-dark(#1b57a6, #8db9f5);
+  --on-blue: light-dark(#ffffff, #0e1116);
+  --board: #14181f;
+  --amber: #ffb224;
+  --top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+}
+* { box-sizing: border-box; margin: 0; }
+html, body, app-root { height: 100%; }
+body {
+  background: var(--page);
+  color: var(--ink);
+  font: 400 17px/1.4 'Anek Latin Variable', system-ui, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+app-root { display: flex; flex-direction: column; max-width: 560px; margin: 0 auto; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }

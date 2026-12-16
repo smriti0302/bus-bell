@@ -1,0 +1,38 @@
+{
+  "name": "bus-bell",
+  "version": "1.0.0",
+  "scripts": {
+    "ng": "ng",
+    "start": "ng serve",
+    "build": "ng build",
+    "watch": "ng build --watch --configuration development",
+    "test": "ng test",
+    "update-buses": "node scripts/build-buses.mjs",
+    "apk": "ng build && cap sync android && cd android && gradlew assembleDebug"
+  },
+  "private": true,
+  "dependencies": {
+    "@angular/common": "^22.3.0",
+    "@angular/compiler": "^22.3.0",
+    "@angular/core": "^22.3.0",
+    "@angular/forms": "^22.3.0",
+    "@angular/platform-browser": "^22.3.0",
+    "@capacitor/android": "^8.7.1",
+    "@capacitor/core": "^8.7.1",
+    "@fontsource-variable/anek-latin": "^5.3.1",
+    "@fontsource/doto": "^5.3.1",
+    "leaflet": "^1.9.4",
+    "rxjs": "~7.8.0",
+    "tslib": "^2.3.0"
+  },
+  "devDependencies": {
+    "@angular/build": "^22.3.1",
+    "@angular/cli": "^22.3.1",
+    "@angular/compiler-cli": "^22.3.0",
+    "@capacitor/cli": "^8.7.1",
+    "@types/leaflet": "^1.9.23",
+    "fflate": "^0.8.4",
+    "prettier": "^3.8.1",
+    "typescript": "~6.0.2"
+  }
+}

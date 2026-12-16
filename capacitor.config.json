@@ -1,0 +1,5 @@
+{
+  "appId": "app.busbell",
+  "appName": "Bus Bell",
+  "webDir": "dist/bus-bell/browser"
+}

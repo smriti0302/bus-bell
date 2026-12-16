@@ -1,0 +1,177 @@
+@let s = status();
+@let t = trip();
+
+@if (s?.running || s?.ringing) {
+  <header class="board big">
+    <p class="led name">{{ s!.name }}</p>
+    @if (s!.ringing) {
+      <p class="led mins">Now</p>
+      <p class="sub">Time to get ready</p>
+    } @else if (s!.etaSeconds < 0) {
+      <p class="led mins">--</p>
+      <p class="sub">Finding your location</p>
+    } @else {
+      <p class="led mins">{{ Math.max(1, Math.round(s!.etaSeconds / 60)) }}<small>min</small></p>
+      <p class="sub">{{ (s!.remainingM / 1000).toFixed(1) }} km to go</p>
+      <div class="track" aria-hidden="true">
+        <i class="done" [style.width.%]="along(s!.etaSeconds)"></i>
+        <i class="ring" [style.left.%]="along(s!.lead * 60)"></i>
+        <i class="bus" [style.left.%]="along(s!.etaSeconds)"></i>
+      </div>
+    }
+  </header>
+
+  <main>
+    @if (s!.ringing) {
+      <button class="primary" (click)="stopRinging()">Stop ringing</button>
+    } @else {
+      @if (s!.etaSeconds < 0) {
+        <p class="lead-line">If no location comes within 5 minutes, the alarm rings to warn you.</p>
+      } @else {
+        <p class="lead-line">Rings around <b>{{ s!.ringAt | date: 'h:mm a' }}</b>, {{ s!.lead }} min before your stop.</p>
+        <p class="quiet">You can lock the phone. Location last updated {{ s!.lastFixAt | date: 'h:mm:ss a' }}.</p>
+      }
+      @if (s!.offRoute) {
+        <p class="note">You're away from this bus route, so the time is based on distance to your stop.</p>
+      }
+      @if (s!.problem) { <p class="note">{{ s!.problem }}</p> }
+      @if (!onPhone) { <p class="note">Browser preview with a pretend trip. Alarms only work in the phone app.</p> }
+      <button class="secondary" (click)="cancel()">Cancel trip</button>
+    }
+  </main>
+} @else {
+  <header class="board">
+    @if (t) {
+      <p class="led name">@if (t.path.length) { {{ t.title }}: }{{ t.name }}</p>
+      <p class="sub">
+        @if (minutesAway(); as m) { About {{ m }} min from where you are } @else { Distance shows once your location is found }
+      </p>
+    } @else {
+      <p class="led name">Where do you get down?</p>
+    }
+  </header>
+
+  <main>
+    <div class="tabs" role="group" aria-label="Choose by">
+      <button [attr.aria-pressed]="mode() === 'bus'" (click)="setMode('bus')">My bus</button>
+      <button [attr.aria-pressed]="mode() === 'place'" (click)="setMode('place')">A place</button>
+    </div>
+
+    @if (recents().length && !t && !busQuery() && !placeQuery()) {
+      <section>
+        <h2>Recent trips</h2>
+        <ul class="list">
+          @for (r of recents(); track r.title + r.name) {
+            <li><button (click)="pickRecent(r)"><b>{{ r.name }}</b><span>{{ r.path.length ? 'Bus ' + r.title : 'Place' }}</span></button></li>
+          }
+        </ul>
+      </section>
+    }
+
+    @if (mode() === 'bus') {
+      <label for="bus">Bus number</label>
+      <input id="bus" type="text" autocomplete="off" autocapitalize="characters" placeholder="500-D"
+        [value]="busQuery()" (input)="typeBus($any($event.target).value)" />
+
+      @if (!route()) {
+        @if (matches().length) {
+          <ul class="list">
+            @for (r of matches(); track $index) {
+              <li>
+                <button (click)="pickRoute(r)">
+                  <b>{{ r.number }}</b>
+                  <span>towards {{ r.towards }}</span>
+                  @if (r.near) { <em>passes near you</em> }
+                </button>
+              </li>
+            }
+          </ul>
+        } @else if (busQuery().trim() && busesReady()) {
+          <p class="quiet">No bus matches that. Check the number on the ticket, or choose a place instead.</p>
+        }
+      } @else {
+        <div class="chosen">
+          <p><b>{{ route()!.number }}</b> towards {{ route()!.towards }}</p>
+          <button class="link" (click)="route.set(null); trip.set(null)">Change bus</button>
+        </div>
+        @if (hereIndex() > 0 && !showEarlier()) {
+          <button class="link" (click)="showEarlier.set(true)">Show {{ hereIndex() }} earlier stops</button>
+        }
+        <ol class="stops">
+          @for (stop of stops(); track $index) {
+            @if (showEarlier() || $index >= hereIndex()) {
+              <li [class.here]="$index === hereIndex()" [class.picked]="t?.path?.length === ($index + 1) * 3">
+                <button [disabled]="$index === 0" (click)="pickStop($index)" [attr.aria-pressed]="t?.path?.length === ($index + 1) * 3">
+                  {{ stop.name }}
+                  @if ($index === hereIndex()) { <em>you are near here</em> }
+                </button>
+              </li>
+            }
+          }
+        </ol>
+      }
+    } @else {
+      <form (submit)="searchPlace($event)">
+        <label for="place">Place, area or bus stop</label>
+        <div class="row">
+          <input id="place" type="search" enterkeyhint="search" autocomplete="off" placeholder="Lalbagh"
+            [value]="placeQuery()" (input)="typePlace($any($event.target).value)" />
+          <button class="secondary" type="submit">Search</button>
+        </div>
+      </form>
+      @if (stopMatches().length || places().length) {
+        <ul class="list">
+          @for (p of places(); track $index) {
+            <li><button (click)="pickPlace(p.name, p.point)"><b>{{ p.name }}</b></button></li>
+          }
+          @for (p of stopMatches(); track p.name) {
+            <li><button (click)="pickPlace(p.name, p.point)"><b>{{ p.name }}</b><span>Bus stop</span></button></li>
+          }
+        </ul>
+      }
+      @if (placeMessage()) { <p class="quiet">{{ placeMessage() }}</p> }
+      <div #map class="map" aria-label="Map. Tap to choose where you get down."></div>
+      <p class="quiet">Tap the map to set the exact spot.</p>
+    }
+
+    <details [open]="failedChecks().length > 0">
+      <summary>
+        Phone checks and settings
+        @if (failedChecks().length) { <em>{{ failedChecks().length }} to fix</em> }
+      </summary>
+      @for (c of failedChecks(); track c.key) {
+        <div class="check">
+          <p><b>{{ c.title }}</b><br />{{ c.why }}</p>
+          <button class="secondary" (click)="fix(c.key)">Fix</button>
+        </div>
+      }
+      @if (checks() && !failedChecks().length) { <p class="quiet">Your phone is set up correctly.</p> }
+      <button class="secondary" (click)="testRing()">Try the ring</button>
+      @if (testMessage()) { <p class="quiet" role="status">{{ testMessage() }}</p> }
+
+      <label for="key">Google Maps key (optional)</label>
+      <input id="key" type="text" autocomplete="off" [value]="mapsKey()" (input)="mapsKey.set($any($event.target).value)" />
+      <p class="quiet">With a Routes API key, arrival time uses live traffic. Without one, the app measures how fast you are moving.</p>
+      <p class="quiet">Bus routes from BMTC via Vonter/bmtc-gtfs, ODbL, dated {{ dataDate() }}.</p>
+    </details>
+  </main>
+
+  <footer>
+    @if (error()) { <p class="note" role="alert">{{ error() }}</p> }
+    @if (minutesAway() !== null && minutesAway()! <= lead()) {
+      <p class="note">You're already within {{ lead() }} min, so it will ring right away.</p>
+    }
+    <div class="controls">
+      <div class="stepper" role="group" aria-label="Minutes before arrival">
+        <button (click)="changeLead(-1)" aria-label="One minute less">&minus;</button>
+        <p><b>{{ lead() }} min</b> before</p>
+        <button (click)="changeLead(1)" aria-label="One minute more">+</button>
+      </div>
+      <div class="tabs" role="group" aria-label="Ring as">
+        <button [attr.aria-pressed]="style() === 'alarm'" (click)="style.set('alarm')">Alarm</button>
+        <button [attr.aria-pressed]="style() === 'call'" (click)="style.set('call')">Call</button>
+      </div>
+    </div>
+    <button class="primary" [disabled]="!t || starting()" (click)="start()">{{ t ? 'Wake me before this stop' : 'Choose where you get down' }}</button>
+  </footer>
+}
