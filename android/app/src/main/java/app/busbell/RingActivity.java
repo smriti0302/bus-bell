@@ -15,13 +15,14 @@ import android.widget.TextView;
 
 /** The full screen shown over the lock screen while ringing. */
 public class RingActivity extends Activity {
+    private static final int INK = Color.rgb(20, 24, 31), AMBER = Color.rgb(255, 178, 36), GREY = Color.rgb(52, 60, 74);
     private static RingActivity open;
 
     private TextToSpeech voice;
-    private boolean answered;
+    private boolean handled; // the person pressed something; keep the screen when ringing stops
 
     static void ringingStopped() {
-        if (open != null && !open.answered) open.finish();
+        if (open != null && !open.handled) open.finish();
     }
 
     @Override
@@ -37,7 +38,8 @@ public class RingActivity extends Activity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        answered = false;
+        setIntent(intent);
+        handled = false;
         show(intent);
     }
 
@@ -46,46 +48,60 @@ public class RingActivity extends Activity {
             finish();
             return;
         }
-        String name = intent.getStringExtra("name");
-        String message = RingService.message(intent.getIntExtra("mins", 0));
-        boolean call = "call".equals(intent.getStringExtra("style"));
+        Bundle ring = intent.getExtras() == null ? new Bundle() : intent.getExtras();
+        boolean call = "call".equals(ring.getString("style"));
+        boolean snooze = RingService.canSnooze(this, ring);
 
-        LinearLayout page = new LinearLayout(this);
-        page.setOrientation(LinearLayout.VERTICAL);
-        page.setGravity(Gravity.CENTER);
-        page.setBackgroundColor(Color.rgb(20, 24, 31));
-        page.setPadding(dp(24), dp(48), dp(24), dp(48));
-
-        if (call) page.addView(text("Bus Bell is calling", 18, Color.rgb(172, 182, 196)));
-        page.addView(text(name, 36, Color.rgb(255, 178, 36)));
-        TextView info = text(message, 22, Color.WHITE);
-        page.addView(info);
-
-        Button main = button(call ? "Answer" : "I'm awake, stop", Color.rgb(255, 178, 36), Color.rgb(20, 24, 31));
+        LinearLayout page = page(ring, call ? "Bus Bell is calling" : null);
+        Button main = button(call ? "Answer" : "I'm awake", AMBER, INK);
         page.addView(main);
-        if (call) {
-            Button decline = button("Decline", Color.rgb(52, 60, 74), Color.WHITE);
-            page.addView(decline);
-            decline.setOnClickListener(v -> stopRinging());
-            main.setOnClickListener(v -> {
-                if (answered) {
-                    finish();
-                    return;
-                }
-                answered = true;
-                stopRinging();
-                page.removeView(decline);
-                main.setText("Hang up");
-                speak(name + ". " + message);
+        main.setOnClickListener(v -> awake(ring, call));
+        if (call || snooze) {
+            Button second = button(snooze ? "Snooze 2 min" : "Decline", GREY, Color.WHITE);
+            page.addView(second);
+            second.setOnClickListener(v -> {
+                handled = false;
+                stop(snooze ? RingService.ACTION_SNOOZE : RingService.ACTION_AWAKE);
             });
-        } else {
-            main.setOnClickListener(v -> stopRinging());
         }
         setContentView(page);
     }
 
-    private void stopRinging() {
-        stopService(new Intent(this, RingService.class));
+    /** Ringing stops. A call speaks the message; Pro offers to tell family. */
+    private void awake(Bundle ring, boolean call) {
+        String share = ring.getString("share", "");
+        boolean family = TrackerService.isPro(this) && !share.isEmpty();
+        handled = call || family;
+        stop(RingService.ACTION_AWAKE);
+        if (!handled) return;
+
+        LinearLayout page = page(ring, null);
+        if (call) speak(ring.getString("name") + ". " + ring.getString("text"));
+        if (family) {
+            Button tell = button("Tell family", AMBER, INK);
+            tell.setOnClickListener(v -> BusBellPlugin.shareText(this, share));
+            page.addView(tell);
+        }
+        Button done = button(call ? "Hang up" : "Done", GREY, Color.WHITE);
+        done.setOnClickListener(v -> finish());
+        page.addView(done);
+        setContentView(page);
+    }
+
+    private void stop(String action) {
+        startService(new Intent(this, RingService.class).setAction(action));
+    }
+
+    private LinearLayout page(Bundle ring, String heading) {
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setGravity(Gravity.CENTER);
+        page.setBackgroundColor(INK);
+        page.setPadding(dp(24), dp(48), dp(24), dp(48));
+        if (heading != null) page.addView(text(heading, 18, Color.rgb(172, 182, 196)));
+        page.addView(text(ring.getString("name", ""), 36, AMBER));
+        page.addView(text(ring.getString("text", ""), 22, Color.WHITE));
+        return page;
     }
 
     private void speak(String words) {

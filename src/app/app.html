@@ -1,12 +1,18 @@
 @let s = status();
 @let t = trip();
 
-@if (s?.running || s?.ringing) {
+@if (travelling()) {
   <header class="board big">
     <p class="led name">{{ s!.name }}</p>
     @if (s!.ringing) {
       <p class="led mins">Now</p>
       <p class="sub">Time to get ready</p>
+    } @else if (s!.snoozedUntil > now()) {
+      <p class="led mins">Zz</p>
+      <p class="sub">Snoozed</p>
+    } @else if (s!.watching) {
+      <p class="led mins">Rang</p>
+      <p class="sub">{{ (s!.remainingM / 1000).toFixed(1) }} km to your stop</p>
     } @else if (s!.etaSeconds < 0) {
       <p class="led mins">--</p>
       <p class="sub">Finding your location</p>
@@ -23,7 +29,14 @@
 
   <main>
     @if (s!.ringing) {
-      <button class="primary" (click)="stopRinging()">Stop ringing</button>
+      <button class="primary" (click)="stopRinging()">I'm awake</button>
+    } @else if (s!.snoozedUntil > now()) {
+      <p class="lead-line">Ringing again at <b>{{ s!.snoozedUntil | date: 'h:mm a' }}</b>.</p>
+      <button class="primary" (click)="cancel()">I'm awake, don't ring again</button>
+    } @else if (s!.watching) {
+      <p class="lead-line">Watching in case you ride past your stop.</p>
+      <p class="quiet">If you do, it rings again and tells you where to get down.</p>
+      <button class="primary" (click)="cancel()">I got down</button>
     } @else {
       @if (s!.etaSeconds < 0) {
         <p class="lead-line">If no location comes within 5 minutes, the alarm rings to warn you.</p>
@@ -36,22 +49,48 @@
       }
       @if (s!.problem) { <p class="note">{{ s!.problem }}</p> }
       @if (!onPhone) { <p class="note">Browser preview with a pretend trip. Alarms only work in the phone app.</p> }
+      <button class="secondary" (click)="tellFamily()">Tell family @if (!pro()) { <span class="tag">Pro</span> }</button>
       <button class="secondary" (click)="cancel()">Cancel trip</button>
     }
   </main>
 } @else {
   <header class="board">
+    <div class="board-top">
+      @if (t) {
+        <p class="led name">@if (t.path.length) { {{ t.title }}: }{{ t.name }}</p>
+      } @else {
+        <p class="led name">Where do you get down?</p>
+      }
+      @if (pro()) {
+        <span class="pro-badge" aria-label="Pro is on">PRO</span>
+      } @else {
+        <button class="pro-button" (click)="openPro()">Get Pro</button>
+      }
+    </div>
     @if (t) {
-      <p class="led name">@if (t.path.length) { {{ t.title }}: }{{ t.name }}</p>
       <p class="sub">
         @if (minutesAway(); as m) { About {{ m }} min from where you are } @else { Distance shows once your location is found }
       </p>
-    } @else {
-      <p class="led name">Where do you get down?</p>
     }
   </header>
 
   <main>
+    @if (savedTrips().length && !t && !busQuery() && !placeQuery()) {
+      <section>
+        <h2>Saved trips</h2>
+        <ul class="list">
+          @for (r of savedTrips(); track r.label) {
+            <li>
+              <button (click)="startSaved(r)">
+                <b>{{ r.label }}</b><span>{{ r.trip.name }}</span>
+                <em class="go">{{ pro() ? 'Start' : 'Pro' }}</em>
+              </button>
+            </li>
+          }
+        </ul>
+      </section>
+    }
+
     <div class="tabs" role="group" aria-label="Choose by">
       <button [attr.aria-pressed]="mode() === 'bus'" (click)="setMode('bus')">My bus</button>
       <button [attr.aria-pressed]="mode() === 'place'" (click)="setMode('place')">A place</button>
@@ -100,8 +139,8 @@
         <ol class="stops">
           @for (stop of stops(); track $index) {
             @if (showEarlier() || $index >= hereIndex()) {
-              <li [class.here]="$index === hereIndex()" [class.picked]="t?.path?.length === ($index + 1) * 3">
-                <button [disabled]="$index === 0" (click)="pickStop($index)" [attr.aria-pressed]="t?.path?.length === ($index + 1) * 3">
+              <li [class.here]="$index === hereIndex()" [class.picked]="isPicked($index)">
+                <button [disabled]="$index === 0" (click)="pickStop($index)" [attr.aria-pressed]="isPicked($index)">
                   {{ stop.name }}
                   @if ($index === hereIndex()) { <em>you are near here</em> }
                 </button>
@@ -131,7 +170,7 @@
       }
       @if (placeMessage()) { <p class="quiet">{{ placeMessage() }}</p> }
       <div #map class="map" aria-label="Map. Tap to choose where you get down."></div>
-      <p class="quiet">Tap the map to set the exact spot.</p>
+      <p class="quiet">Tap the map to set the exact spot. Missed-stop and wrong-bus alarms work best with "My bus".</p>
     }
 
     <details [open]="failedChecks().length > 0">
@@ -149,9 +188,29 @@
       <button class="secondary" (click)="testRing()">Try the ring</button>
       @if (testMessage()) { <p class="quiet" role="status">{{ testMessage() }}</p> }
 
-      <label for="key">Google Maps key (optional)</label>
-      <input id="key" type="text" autocomplete="off" [value]="mapsKey()" (input)="mapsKey.set($any($event.target).value)" />
-      <p class="quiet">With a Routes API key, arrival time uses live traffic. Without one, the app measures how fast you are moving.</p>
+      <h2 class="pro-heading">Pro settings @if (!pro()) { <button class="tag" (click)="openPro()">Get Pro</button> }</h2>
+      @if (savedTrips().length) {
+        <ul class="list manage">
+          @for (r of savedTrips(); track r.label; let i = $index) {
+            <li>
+              <p><b>{{ r.label }}</b> {{ r.trip.name }}</p>
+              <button class="link" (click)="pinSaved(i)" [disabled]="!pro()">Add to home screen</button>
+              <button class="link" (click)="removeSaved(i)">Remove</button>
+            </li>
+          }
+        </ul>
+      }
+      <div class="locked" [class.off]="!pro()" (click)="pro() || openPro('Tell family is part of Pro.')">
+        <label for="family">Family WhatsApp number</label>
+        <input id="family" type="tel" autocomplete="tel" placeholder="98450 12345" [disabled]="!pro()"
+          [value]="family()" (input)="family.set($any($event.target).value)" />
+        <p class="quiet">"Tell family" opens WhatsApp to this number. Leave it empty to choose each time.</p>
+      </div>
+      <div class="locked" [class.off]="!pro()" (click)="pro() || openPro('Live traffic is part of Pro.')">
+        <label for="key">Google Maps key</label>
+        <input id="key" type="text" autocomplete="off" [disabled]="!pro()" [value]="mapsKey()" (input)="mapsKey.set($any($event.target).value)" />
+        <p class="quiet">With a Routes API key, arrival time uses live traffic. Without one, the app measures how fast you are moving.</p>
+      </div>
       <p class="quiet">Bus routes from BMTC via Vonter/bmtc-gtfs, ODbL, dated {{ dataDate() }}.</p>
     </details>
   </main>
@@ -160,6 +219,15 @@
     @if (error()) { <p class="note" role="alert">{{ error() }}</p> }
     @if (minutesAway() !== null && minutesAway()! <= lead()) {
       <p class="note">You're already within {{ lead() }} min, so it will ring right away.</p>
+    }
+    @if (t) {
+      <div class="save" role="group" aria-label="Save this trip as">
+        <span>Save as @if (!pro()) { <span class="tag">Pro</span> }</span>
+        @for (label of ['Home', 'Office']; track label) {
+          <button [attr.aria-pressed]="isSaved(label)" (click)="saveTrip(label)">{{ label }}</button>
+        }
+        <button [attr.aria-pressed]="isSaved(t.name)" (click)="saveTrip(t.name)">Other</button>
+      </div>
     }
     <div class="controls">
       <div class="stepper" role="group" aria-label="Minutes before arrival">
@@ -174,4 +242,32 @@
     </div>
     <button class="primary" [disabled]="!t || starting()" (click)="start()">{{ t ? 'Wake me before this stop' : 'Choose where you get down' }}</button>
   </footer>
+}
+
+@if (showPro()) {
+  <div class="sheet-bg" (click)="showPro.set(false)"></div>
+  <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="pro-title">
+    <p class="led" id="pro-title">Bus Bell Pro</p>
+    @if (proReason()) { <p class="reason">{{ proReason() }}</p> }
+    <ul class="features">
+      @for (f of proFeatures; track f.title) {
+        <li><b>{{ f.title }}</b><span>{{ f.text }}</span></li>
+      }
+    </ul>
+    <p class="quiet">Pay once, keep it. The basic alarm stays free.</p>
+    @if (pro()) {
+      <p class="lead-line">Pro is on. Thank you!</p>
+    } @else {
+      <button class="primary" (click)="buy()">Get Pro{{ proState()?.price ? ' for ' + proState()!.price : '' }}</button>
+      <button class="link" (click)="restore()">I already bought it</button>
+    }
+    @if (proMessage()) { <p class="note" role="status">{{ proMessage() }}</p> }
+    @if (proState()?.testBuild) {
+      <label class="switch">
+        <input type="checkbox" [checked]="proState()?.testPro" (change)="setTestPro($any($event.target).checked)" />
+        Test build: turn Pro on without paying
+      </label>
+    }
+    <button class="secondary" (click)="showPro.set(false)">{{ pro() ? 'Done' : 'Not now' }}</button>
+  </section>
 }

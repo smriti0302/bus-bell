@@ -31,6 +31,31 @@ Copy the APK to the phone, open it, and allow installing from that app when aske
 3. Press **Try the ring**, lock the phone, and wait 5 seconds.
 4. Take one trip awake before relying on it asleep.
 
+## Free and Pro
+Free: bus or place, one ring, alarm or call. Pro (one-time purchase, product ID `pro`): second ring,
+missed-stop rescue, wrong-bus warning, saved Home/Office trips with home screen shortcuts, tell family,
+live traffic. The test APK has a switch to turn Pro on without paying. The Google Play version does not.
+
+## Publish on Google Play
+1. **Make your upload key (once).** Actions tab > "Make upload key (run once)" > Run workflow.
+   Download `upload-key-KEEP-PRIVATE`, then in GitHub: Settings > Secrets and variables > Actions >
+   New repository secret. Add `UPLOAD_KEYSTORE_BASE64` and `UPLOAD_KEY_PASSWORD`, each pasted from the
+   .txt file of that name. Keep the zip safe (not in the repo), then delete that workflow run.
+2. **Build.** Every push now also makes `bus-bell-for-google-play` (an .aab file) next to the APK.
+   Each build gets a higher version number automatically.
+3. **Play Console.** Create the app, choose "Use Play App Signing", and upload the .aab to Closed testing.
+   Add your 12 testers and keep them for 14 days.
+4. **Make the product.** Monetize > Products > One-time products > Create, ID `pro`, set the price, Activate.
+   Add yourself under Settings > License testing to test buying without being charged.
+5. **App content forms.** Privacy policy (host `store/privacy-policy.md` publicly, e.g. as a public Gist),
+   Data safety (location: used on device, not collected), Foreground service (location: navigation /
+   trip tracking, media playback: alarm sound), Full-screen intent (alarm), Exact alarm (alarm clock).
+   Record a 30-second screen video of starting a trip and the ring for the reviewers.
+6. Store text is in `store/listing.md`.
+
+The Play version is signed with a different key, so uninstall the test APK before installing from Play.
+The bus data licence (ODbL) asks you to share `public/buses.json` openly, e.g. in a public Gist.
+
 ## Commands
 | Command | What it does |
 |---|---|
@@ -44,6 +69,8 @@ Copy the APK to the phone, open it, and allow installing from that app when aske
 | `src/app/app.ts`, `app.html` | The whole screen |
 | `src/app/buses.ts` | Bus, stop and distance lookups |
 | `src/app/bell.ts` | Link between Angular and Android |
+| `android/.../Store.java` | Google Play purchase of Pro |
+| `android/.../StartTripActivity.java` | Home screen shortcuts for saved trips |
 | `scripts/build-buses.mjs` | Node script that makes `public/buses.json` |
 | `android/.../TrackerService.java` | Follows your location and keeps moving one system alarm |
 | `android/.../Eta.java` | Arrival time maths |

@@ -1,0 +1,23 @@
+# Run once from the Actions tab: makes your private Google Play upload key.
+# Download the result, add the two secrets (see README), keep the zip somewhere safe, then delete the run.
+name: Make upload key (run once)
+on: workflow_dispatch
+jobs:
+  key:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21 }
+      - run: |
+          mkdir key && cd key
+          PASS=$(openssl rand -base64 32 | tr -dc 'A-Za-z0-9' | head -c 24)
+          keytool -genkeypair -keystore upload.jks -storetype PKCS12 -storepass "$PASS" -keypass "$PASS" \
+            -alias upload -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Bus Bell upload key"
+          base64 -w0 upload.jks > UPLOAD_KEYSTORE_BASE64.txt
+          printf '%s' "$PASS" > UPLOAD_KEY_PASSWORD.txt
+          printf 'Add each .txt file as a GitHub secret with the same name (without .txt).\nKeep upload.jks and both files private.\n' > README.txt
+      - uses: actions/upload-artifact@v5
+        with:
+          name: upload-key-KEEP-PRIVATE
+          path: key/
+          retention-days: 1

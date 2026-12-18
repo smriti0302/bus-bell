@@ -5,6 +5,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.media.AudioAttributes;
@@ -12,29 +13,56 @@ import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.media.RingtoneManager;
 import android.net.Uri;
+import android.os.Bundle;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 
-/** Started by the system alarm. Rings and vibrates until the person stops it. */
+/** Started by a system alarm. Rings and vibrates until the person says they're awake, or snoozes (Pro). */
 public class RingService extends Service {
-    static final String ACTION_STOP = "stop";
+    static final String ACTION_AWAKE = "awake";
+    static final String ACTION_SNOOZE = "snooze";
     private static final String CHANNEL = "ring";
+    private static final long SNOOZE_MS = 2 * 60 * 1000;
+
     static volatile boolean ringing;
+    static volatile long snoozedUntil;
+    static volatile Bundle current = new Bundle();
 
     private MediaPlayer player;
 
+    /** Pro: the arrival and missed-stop rings come back twice if not answered with "I'm awake". */
+    static boolean canSnooze(Context c, Bundle ring) {
+        String kind = ring.getString("kind", "");
+        return TrackerService.isPro(c) && ring.getInt("rerings", 0) > 0 && (kind.equals("arrive") || kind.equals("missed"));
+    }
+
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent == null || ACTION_STOP.equals(intent.getAction())) {
+        String action = intent == null ? ACTION_AWAKE : intent.getAction();
+        if (ACTION_AWAKE.equals(action) || ACTION_SNOOZE.equals(action)) {
+            if (ACTION_SNOOZE.equals(action) && ringing && canSnooze(this, current)) {
+                Bundle again = new Bundle(current);
+                again.putInt("rerings", current.getInt("rerings") - 1);
+                snoozedUntil = System.currentTimeMillis() + SNOOZE_MS;
+                TrackerService.scheduleRing(this, TrackerService.ALARM_SNOOZE, snoozedUntil, again);
+            }
             stopSelf();
             return START_NOT_STICKY;
         }
-        String name = intent.getStringExtra("name");
-        String style = intent.getStringExtra("style");
-        int mins = intent.getIntExtra("mins", 0);
+
+        Bundle ring = intent.getExtras() == null ? new Bundle() : intent.getExtras();
+        current = ring;
         ringing = true;
+        snoozedUntil = 0;
+        String kind = ring.getString("kind", "");
+        String style = ring.getString("style", "alarm");
+        if (kind.equals("nofix") || (kind.equals("arrive") && !TrackerService.isPro(this))) {
+            stopService(new Intent(this, TrackerService.class));
+        } else if (kind.equals("arrive")) {
+            TrackerService.arrivalRang = true; // Pro keeps watching in case the stop is missed
+        }
 
         NotificationManager nm = getSystemService(NotificationManager.class);
         NotificationChannel ch = new NotificationChannel(CHANNEL, "Get-down alarm", NotificationManager.IMPORTANCE_HIGH);
@@ -43,34 +71,32 @@ public class RingService extends Service {
         nm.createNotificationChannel(ch);
 
         Intent screen = new Intent(this, RingActivity.class)
-            .putExtras(intent)
+            .putExtras(ring)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent open = PendingIntent.getActivity(
             this, 5, screen, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        PendingIntent stop = PendingIntent.getService(
-            this, 6, new Intent(this, RingService.class).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE);
-        Notification n = new Notification.Builder(this, CHANNEL)
+        Notification.Builder n = new Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_bell)
-            .setContentTitle(name)
-            .setContentText(message(mins))
+            .setContentTitle(ring.getString("name", "Bus Bell"))
+            .setContentText(ring.getString("text", ""))
+            .setStyle(new Notification.BigTextStyle().bigText(ring.getString("text", "")))
             .setCategory("call".equals(style) ? Notification.CATEGORY_CALL : Notification.CATEGORY_ALARM)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setContentIntent(open)
             .setFullScreenIntent(open, true)
-            .addAction(new Notification.Action.Builder(null, "Stop ringing", stop).build())
-            .build();
-        startForeground(7, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            .addAction(new Notification.Action.Builder(null, "I'm awake", action(ACTION_AWAKE, 6)).build());
+        if (canSnooze(this, ring)) {
+            n.addAction(new Notification.Action.Builder(null, "Snooze 2 min", action(ACTION_SNOOZE, 7)).build());
+        }
+        startForeground(7, n.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
 
-        stopService(new Intent(this, TrackerService.class));
         play("call".equals(style) ? RingtoneManager.TYPE_RINGTONE : RingtoneManager.TYPE_ALARM);
         return START_NOT_STICKY;
     }
 
-    static String message(int mins) {
-        if (mins < 0) return "Your location could not be found. Check where you are.";
-        if (mins <= 1) return "Get down now. Your stop is right here.";
-        return "Get ready. Your stop is about " + mins + " minutes away.";
+    private PendingIntent action(String name, int id) {
+        return PendingIntent.getService(this, id, new Intent(this, RingService.class).setAction(name), PendingIntent.FLAG_IMMUTABLE);
     }
 
     private void play(int type) {

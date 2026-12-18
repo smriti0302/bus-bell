@@ -3,8 +3,14 @@ export interface Stop extends Point { name: string; metres: number } // metres b
 export interface Route { number: string; towards: string; trips: number; stopIds: number[]; gaps: number[] }
 export interface RouteMatch extends Route { near: boolean }
 
-/** Where to get down. path is lat, lng, metres for every stop up to it, or empty for a plain map point. */
-export interface Trip extends Point { title: string; name: string; path: number[] }
+/**
+ * Where to get down. path is lat, lng, metres for each stop up to it and a few after (for the missed-stop
+ * alarm), or empty for a plain map point. destAlong is the destination's metres; after names the next stops.
+ */
+export interface Trip extends Point {
+  title: string; name: string; path: number[]; destAlong?: number; after?: [string, number][];
+}
+export interface SavedTrip { label: string; trip: Trip }
 
 type BusFile = { version: string; stops: [string, number, number][]; routes: [string, string, number, number[], number[]][] };
 
@@ -71,9 +77,11 @@ export function estimateMinutes(trip: Trip, me: Point): number {
     path.push({ name: '', lat: trip.path[i], lng: trip.path[i + 1], metres: trip.path[i + 2] });
   }
   let left = metres(me, trip) * 1.35;
-  if (path.length) {
-    const near = path[nearestIndex(path, me)];
-    if (metres(me, near) < 1500) left = path[path.length - 1].metres - near.metres;
+  const destAlong = trip.destAlong ?? path.at(-1)?.metres ?? 0;
+  const before = path.filter((p) => p.metres <= destAlong);
+  if (before.length) {
+    const near = before[nearestIndex(before, me)];
+    if (metres(me, near) < 1500) left = destAlong - near.metres;
   }
   const hour = new Date().getHours();
   return left / 1000 / (hour >= 7 && hour < 22 ? 18 : 26) * 60;

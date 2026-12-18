@@ -4,7 +4,11 @@ import android.Manifest;
 import android.app.NotificationManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.pm.ShortcutInfo;
+import android.content.pm.ShortcutManager;
+import android.graphics.drawable.Icon;
 import android.location.LocationManager;
 import android.net.Uri;
 import android.os.Build;
@@ -18,7 +22,10 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
-import org.json.JSONException;
+import java.util.ArrayList;
+import java.util.List;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 /** The bridge between the Angular screen and the Android services. */
 @CapacitorPlugin(
@@ -29,6 +36,20 @@ import org.json.JSONException;
     }
 )
 public class BusBellPlugin extends Plugin {
+    private Store store;
+
+    @Override
+    public void load() {
+        store = new Store(getContext(), () -> notifyListeners("pro", proState()));
+    }
+
+    @Override
+    protected void handleOnResume() {
+        super.handleOnResume();
+        if (store != null) store.refresh(() -> notifyListeners("pro", proState()));
+    }
+
+    // ---- Trips ----
 
     @PluginMethod
     public void start(PluginCall call) {
@@ -57,23 +78,8 @@ public class BusBellPlugin extends Plugin {
             call.reject("Location is switched off on this phone. Turn it on and start again.");
             return;
         }
-        double[] path;
-        try {
-            JSArray flat = call.getArray("path", new JSArray());
-            path = new double[flat.length()];
-            for (int i = 0; i < path.length; i++) path[i] = flat.getDouble(i);
-        } catch (JSONException e) {
-            call.reject("The route could not be read");
-            return;
-        }
-        c.startForegroundService(new Intent(c, TrackerService.class)
-            .putExtra("name", call.getString("name", "Your stop"))
-            .putExtra("lat", call.getDouble("lat", 0.0).doubleValue())
-            .putExtra("lng", call.getDouble("lng", 0.0).doubleValue())
-            .putExtra("lead", call.getInt("lead", 10).intValue())
-            .putExtra("style", call.getString("style", "alarm"))
-            .putExtra("mapsKey", call.getString("mapsKey", ""))
-            .putExtra("path", path));
+        saveSettings(call.getData());
+        c.startForegroundService(TrackerService.startIntent(c, call.getData().toString()));
         call.resolve();
     }
 
@@ -85,14 +91,15 @@ public class BusBellPlugin extends Plugin {
 
     @PluginMethod
     public void stopRinging(PluginCall call) {
-        getContext().stopService(new Intent(getContext(), RingService.class));
+        getContext().startService(new Intent(getContext(), RingService.class).setAction(RingService.ACTION_AWAKE));
         call.resolve();
     }
 
     /** Rings in 5 seconds through the same alarm a real trip uses, so the screen can be locked first. */
     @PluginMethod
     public void testRing(PluginCall call) {
-        TrackerService.scheduleRing(getContext(), System.currentTimeMillis() + 5000, "Test ring", call.getString("style", "alarm"), 10);
+        TrackerService.scheduleRing(getContext(), TrackerService.ALARM_WARNING, System.currentTimeMillis() + 5000,
+            TrackerService.ring("Test ring", call.getString("style", "alarm"), "test", TrackerService.arrivalText(10), ""));
         call.resolve();
     }
 
@@ -100,7 +107,9 @@ public class BusBellPlugin extends Plugin {
     public void status(PluginCall call) {
         JSObject o = new JSObject();
         o.put("ringing", RingService.ringing);
+        o.put("snoozedUntil", RingService.snoozedUntil);
         o.put("running", TrackerService.running);
+        o.put("watching", TrackerService.watching);
         o.put("name", TrackerService.destName);
         o.put("etaSeconds", TrackerService.etaSeconds);
         o.put("remainingM", TrackerService.remainingM);
@@ -111,6 +120,8 @@ public class BusBellPlugin extends Plugin {
         o.put("problem", TrackerService.problem);
         call.resolve(o);
     }
+
+    // ---- Phone checks ----
 
     @PluginMethod
     public void checks(PluginCall call) {
@@ -145,6 +156,137 @@ public class BusBellPlugin extends Plugin {
         }
         getActivity().startActivity(i);
         call.resolve();
+    }
+
+    // ---- Pro ----
+
+    private JSObject proState() {
+        JSObject o = new JSObject();
+        o.put("pro", TrackerService.isPro(getContext()));
+        o.put("price", store == null ? "" : store.price);
+        o.put("storeReady", store != null && store.ready);
+        o.put("testBuild", TrackerService.testBuild(getContext()));
+        o.put("testPro", TrackerService.prefs(getContext()).getBoolean("testPro", false));
+        return o;
+    }
+
+    @PluginMethod
+    public void proStatus(PluginCall call) {
+        call.resolve(proState());
+    }
+
+    @PluginMethod
+    public void buy(PluginCall call) {
+        String error = store.buy(getActivity());
+        if (error != null) call.reject(error);
+        else call.resolve();
+    }
+
+    @PluginMethod
+    public void restore(PluginCall call) {
+        if (!store.ready) {
+            call.reject("Restoring works once Bus Bell is installed from Google Play.");
+            return;
+        }
+        store.refresh(() -> {
+            notifyListeners("pro", proState());
+            call.resolve(proState());
+        });
+    }
+
+    /** Test builds only: try Pro without paying. Ignored in the Play Store version. */
+    @PluginMethod
+    public void setTestPro(PluginCall call) {
+        TrackerService.prefs(getContext()).edit().putBoolean("testPro", call.getBoolean("on", false)).apply();
+        updateShortcuts();
+        call.resolve(proState());
+        notifyListeners("pro", proState());
+    }
+
+    // ---- Settings, saved trips, sharing ----
+
+    @PluginMethod
+    public void saveSettings(PluginCall call) {
+        saveSettings(call.getData());
+        call.resolve();
+    }
+
+    private void saveSettings(JSObject o) {
+        SharedPreferences.Editor e = TrackerService.prefs(getContext()).edit();
+        if (o.has("lead")) e.putInt("lead", o.optInt("lead", 10));
+        if (o.has("style")) e.putString("style", o.optString("style", "alarm"));
+        if (o.has("mapsKey")) e.putString("mapsKey", o.optString("mapsKey", ""));
+        if (o.has("family")) e.putString("family", o.optString("family", ""));
+        e.apply();
+    }
+
+    /** items: [{label, trip}]. Also shown when you long-press the app icon. */
+    @PluginMethod
+    public void saveTrips(PluginCall call) {
+        JSArray items = call.getArray("items", new JSArray());
+        TrackerService.prefs(getContext()).edit().putString("saved", items.toString()).apply();
+        updateShortcuts();
+        call.resolve();
+    }
+
+    /** Puts one saved trip on the home screen as its own icon. */
+    @PluginMethod
+    public void pinTrip(PluginCall call) {
+        ShortcutManager sm = getContext().getSystemService(ShortcutManager.class);
+        List<ShortcutInfo> all = shortcuts();
+        int index = call.getInt("index", 0);
+        if (!sm.isRequestPinShortcutSupported() || index >= all.size()) {
+            call.reject("This phone's home screen does not accept shortcuts. Long-press the Bus Bell icon instead.");
+            return;
+        }
+        sm.requestPinShortcut(all.get(index), null);
+        call.resolve();
+    }
+
+    private List<ShortcutInfo> shortcuts() {
+        Context c = getContext();
+        List<ShortcutInfo> list = new ArrayList<>();
+        try {
+            JSONArray saved = new JSONArray(TrackerService.prefs(c).getString("saved", "[]"));
+            for (int i = 0; i < saved.length() && i < 4; i++) {
+                JSONObject item = saved.getJSONObject(i);
+                Intent open = new Intent(c, StartTripActivity.class).setAction(Intent.ACTION_VIEW).putExtra("saved", i);
+                list.add(new ShortcutInfo.Builder(c, "saved-" + i)
+                    .setShortLabel(item.optString("label", "Trip"))
+                    .setLongLabel(item.optString("label", "Trip") + ": " + item.getJSONObject("trip").optString("name"))
+                    .setIcon(Icon.createWithResource(c, R.drawable.ic_shortcut))
+                    .setIntent(open)
+                    .build());
+            }
+        } catch (Exception ignored) {
+            // A broken list just means no shortcuts.
+        }
+        return list;
+    }
+
+    private void updateShortcuts() {
+        ShortcutManager sm = getContext().getSystemService(ShortcutManager.class);
+        if (TrackerService.isPro(getContext())) sm.setDynamicShortcuts(shortcuts());
+        else sm.removeAllDynamicShortcuts();
+    }
+
+    @PluginMethod
+    public void share(PluginCall call) {
+        shareText(getContext(), call.getString("text", ""));
+        call.resolve();
+    }
+
+    /** Opens WhatsApp to the saved family number, or the phone's share sheet when there is none. */
+    static void shareText(Context c, String text) {
+        String digits = TrackerService.prefs(c).getString("family", "").replaceAll("[^0-9]", "");
+        if (digits.length() == 10) digits = "91" + digits; // an Indian mobile number without +91
+        Intent i;
+        if (!digits.isEmpty()) {
+            i = new Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/" + digits + "?text=" + Uri.encode(text)));
+        } else {
+            i = Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null);
+        }
+        c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
     private boolean has(String permission) {
