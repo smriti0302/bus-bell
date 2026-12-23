@@ -49,14 +49,19 @@
       }
       @if (s!.problem) { <p class="note">{{ s!.problem }}</p> }
       @if (!onPhone) { <p class="note">Browser preview with a pretend trip. Alarms only work in the phone app.</p> }
-      <button class="secondary" (click)="tellContacts()">Message contacts @if (!pro()) { <span class="tag">Pro</span> }</button>
+      <button class="secondary with-icon" (click)="tellContacts()">
+        <svg viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons['forum']" /></svg>Message contacts
+        @if (!pro()) { <span class="tag">Pro</span> }
+      </button>
       <button class="secondary" (click)="cancel()">Cancel trip</button>
     }
   </main>
 } @else {
   <header class="board">
     <div class="board-top">
-      @if (t) {
+      @if (page() === 'settings') {
+        <p class="led name">Settings</p>
+      } @else if (t) {
         <p class="led name">@if (t.path.length) { {{ t.title }}: }{{ t.name }}</p>
       } @else {
         <p class="led name">Where do you get down?</p>
@@ -67,48 +72,146 @@
         <button class="pro-button" (click)="openPro()">Get Pro</button>
       }
     </div>
-    @if (t) {
+    @if (t && page() !== 'settings') {
       <p class="sub">
-        @if (minutesAway(); as m) { About {{ m }} min from where you are } @else { Distance shows once your location is found }
+        @if (minutesAway(); as m) { About {{ m }} min away } @else { Finding your location }
       </p>
     }
   </header>
 
   <main>
-    @if (savedTrips().length && !t && !busQuery() && !placeQuery()) {
+    @if (error()) { <p class="note" role="alert">{{ error() }}</p> }
+
+    @if (page() === 'settings') {
+      <!-- ===== Settings ===== -->
       <section>
-        <h2>Saved trips</h2>
-        <ul class="list">
-          @for (r of savedTrips(); track r.label) {
+        <h2>This phone</h2>
+        <ul class="rows">
+          @for (c of checkList; track c.key) {
+            @let ok = checks()?.[c.key];
             <li>
-              <button (click)="startSaved(r)">
-                <b>{{ r.label }}</b><span>{{ r.trip.name }}</span>
-                <em class="go">{{ pro() ? 'Start' : 'Pro' }}</em>
-              </button>
+              <svg class="ico" [class.ok]="ok" [class.bad]="!ok" viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons[ok ? 'check_circle' : 'warning']" /></svg>
+              <span class="row-text">{{ c.title }}</span>
+              @if (!ok) { <button class="chip-button" (click)="fix(c.key)">Fix</button> }
             </li>
           }
+          <li>
+            <svg class="ico" viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons['notifications_active']" /></svg>
+            <span class="row-text">Try the ring</span>
+            <button class="chip-button" (click)="testRing()">Test</button>
+          </li>
         </ul>
+        @if (testMessage()) { <p class="note" role="status">{{ testMessage() }}</p> }
       </section>
-    }
 
-    <div class="tabs" role="group" aria-label="Choose by">
-      <button [attr.aria-pressed]="mode() === 'bus'" (click)="setMode('bus')">My bus</button>
-      <button [attr.aria-pressed]="mode() === 'place'" (click)="setMode('place')">A place</button>
-    </div>
-
-    @if (recents().length && !t && !busQuery() && !placeQuery()) {
       <section>
         <div class="section-head">
-          <h2>Recent trips</h2>
-          <button class="link" (click)="clearRecents()">Clear</button>
+          <h2>Pro</h2>
+          @if (pro()) { <span class="ok-pill">On</span> }
         </div>
-        <ul class="list">
-          @for (r of recents(); track r.title + r.name) {
-            <li><button (click)="pickRecent(r)"><b>{{ r.name }}</b><span>{{ r.path.length ? 'Bus ' + r.title : 'Place' }}</span></button></li>
+        @if (!pro()) {
+          <button class="pro-card" (click)="openPro()">
+            <span class="led">Bus Bell Pro</span>
+            <span class="pro-card-icons" aria-hidden="true">
+              @for (f of proFeatures; track f.key) { <svg viewBox="0 -960 960 960"><path [attr.d]="icons[f.icon]" /></svg> }
+            </span>
+            <span class="pro-card-go">See what's in it</span>
+          </button>
+        }
+
+        <div [class.locked-area]="!pro()" (click)="pro() || openPro('contacts')">
+          <h3>Trusted contacts</h3>
+          <div class="people">
+            @for (c of contacts(); track c.phone; let i = $index) {
+              <div class="person">
+                <span class="avatar" [style.background]="tint(i)">{{ initial(c.name) }}</span>
+                <span class="person-name">{{ firstName(c.name) }}</span>
+                <button class="remove" (click)="removeContact(c.phone)" [attr.aria-label]="'Remove ' + c.name">
+                  <svg viewBox="0 -960 960 960"><path [attr.d]="icons['close']" /></svg>
+                </button>
+              </div>
+            }
+            <button class="person" (click)="pro() && addFromPhone()" aria-label="Add from phone contacts">
+              <span class="avatar add"><svg viewBox="0 -960 960 960"><path [attr.d]="icons['person_add']" /></svg></span>
+              <span class="person-name">Contacts</span>
+            </button>
+            <button class="person" (click)="pro() && adding.set(true)" aria-label="Type a number">
+              <span class="avatar add"><svg viewBox="0 -960 960 960"><path [attr.d]="icons['dialpad']" /></svg></span>
+              <span class="person-name">Number</span>
+            </button>
+          </div>
+          @if (adding()) {
+            <form class="add-contact" (submit)="$event.preventDefault(); addContact(newName.value, newPhone.value) && (newName.value = newPhone.value = '')">
+              <input #newName type="text" autocomplete="name" placeholder="Name" aria-label="Name" />
+              <input #newPhone type="tel" autocomplete="tel" placeholder="Mobile number" aria-label="Mobile number" />
+              @if (sheetMessage() && !sheet()) { <p class="note" role="alert">{{ sheetMessage() }}</p> }
+              <div class="row two"><button class="secondary" type="button" (click)="adding.set(false)">Cancel</button><button class="primary" type="submit">Add</button></div>
+            </form>
           }
-        </ul>
+          @if (checks()?.smsPossible && pro()) {
+            <ul class="rows">
+              <li>
+                <svg class="ico" viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons['bolt']" /></svg>
+                <span class="row-text">Auto SMS <span class="tag">test build</span></span>
+                @if (checks()?.smsAllowed) { <span class="ok-pill">On</span> } @else { <button class="chip-button" (click)="allowSms()">Allow</button> }
+              </li>
+            </ul>
+          }
+
+          @if (savedTrips().length) {
+            <h3>Saved trips</h3>
+            <ul class="rows">
+              @for (r of savedTrips(); track r.label; let i = $index) {
+                <li>
+                  <svg class="ico" viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons[savedIcon(r.label)]" /></svg>
+                  <span class="row-text"><b>{{ r.label }}</b><small>
+                    <svg viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons['forum']" /></svg>{{ autoNames(r) }}</small></span>
+                  <span class="icon-buttons">
+                    <button (click)="openAuto(i)" aria-label="Who to message when the alarm rings"><svg viewBox="0 -960 960 960"><path [attr.d]="icons['group']" /></svg></button>
+                    <button (click)="pinSaved(i)" aria-label="Add to home screen"><svg viewBox="0 -960 960 960"><path [attr.d]="icons['add_home']" /></svg></button>
+                    <button (click)="removeSaved(i)" aria-label="Remove saved trip"><svg viewBox="0 -960 960 960"><path [attr.d]="icons['delete']" /></svg></button>
+                  </span>
+                </li>
+              }
+            </ul>
+          }
+
+          <h3>Live traffic</h3>
+          <div class="key-field">
+            <svg class="ico" viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons['key']" /></svg>
+            <input type="text" autocomplete="off" placeholder="Google Routes API key (optional)" aria-label="Google Routes API key"
+              [disabled]="!pro()" [value]="mapsKey()" (input)="mapsKey.set($any($event.target).value)" />
+          </div>
+        </div>
       </section>
-    }
+      <p class="credit">Bus routes: BMTC via Vonter/bmtc-gtfs, ODbL, {{ dataDate() }}</p>
+    } @else {
+      <!-- ===== Choose a trip ===== -->
+      @if (savedTrips().length && !t && !busQuery() && !placeQuery()) {
+        <div class="saved-cards">
+          @for (r of savedTrips(); track r.label) {
+            <button class="saved-card" (click)="startSaved(r)" [attr.aria-label]="'Start ' + r.label + ', ' + r.trip.name">
+              <svg viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons[savedIcon(r.label)]" /></svg>
+              <b>{{ r.label }}</b>
+              <span>{{ r.trip.name }}</span>
+            </button>
+          }
+        </div>
+      }
+
+      @if (recents().length && !t && !busQuery() && !placeQuery()) {
+        <section>
+          <div class="section-head">
+            <h2>Recent</h2>
+            <button class="link" (click)="clearRecents()">Clear</button>
+          </div>
+          <ul class="list">
+            @for (r of recents(); track r.title + r.name) {
+              <li><button (click)="pickRecent(r)"><b>{{ r.name }}</b><span>{{ r.path.length ? r.title : 'Place' }}</span></button></li>
+            }
+          </ul>
+        </section>
+      }
 
     @if (mode() === 'bus') {
       <label for="bus">Bus number</label>
@@ -173,183 +276,144 @@
       }
       @if (placeMessage()) { <p class="quiet">{{ placeMessage() }}</p> }
       <div #map class="map" aria-label="Map. Tap to choose where you get down."></div>
-      <p class="quiet">Tap the map to set the exact spot. Missed-stop and wrong-bus alarms work best with "My bus".</p>
+      <p class="quiet">Tap the map to pin the exact spot.</p>
     }
 
-    <details [open]="failedChecks().length > 0">
-      <summary>
-        Phone checks and settings
-        @if (failedChecks().length) { <em>{{ failedChecks().length }} to fix</em> }
-      </summary>
-      @for (c of failedChecks(); track c.key) {
-        <div class="check">
-          <p><b>{{ c.title }}</b><br />{{ c.why }}</p>
-          <button class="secondary" (click)="fix(c.key)">Fix</button>
-        </div>
-      }
-      @if (checks() && !failedChecks().length) { <p class="quiet">Your phone is set up correctly.</p> }
-      <button class="secondary" (click)="testRing()">Try the ring</button>
-      @if (testMessage()) { <p class="quiet" role="status">{{ testMessage() }}</p> }
-
-      <h2 class="pro-heading">Pro settings @if (!pro()) { <button class="tag" (click)="openPro()">Get Pro</button> }</h2>
-      <h3>Trusted contacts</h3>
-      @if (contacts().length) {
-        <ul class="list manage">
-          @for (c of contacts(); track c.phone) {
-            <li><p><b>{{ c.name }}</b> {{ c.phone }}</p><button class="link" (click)="removeContact(c.phone)">Remove</button></li>
-          }
-        </ul>
-      } @else {
-        <p class="quiet">People you message about your trips, like family.</p>
-      }
-      @if (adding()) {
-        <form class="add-contact" (submit)="$event.preventDefault(); addContact(newName.value, newPhone.value) && (newName.value = newPhone.value = '')">
-          <label for="new-name">Name</label>
-          <input #newName id="new-name" type="text" autocomplete="name" placeholder="Amma" />
-          <label for="new-phone">Mobile number</label>
-          <input #newPhone id="new-phone" type="tel" autocomplete="tel" placeholder="98450 12345" />
-          @if (sheetMessage() && !sheet()) { <p class="note" role="alert">{{ sheetMessage() }}</p> }
-          <div class="row"><button class="secondary" type="submit">Add</button><button class="link" type="button" (click)="adding.set(false)">Cancel</button></div>
-        </form>
-      } @else {
-        <div class="row">
-          <button class="secondary" (click)="pro() ? addFromPhone() : openPro('Trusted contacts are part of Pro.')">Add from contacts</button>
-          <button class="link" (click)="pro() ? adding.set(true) : openPro('Trusted contacts are part of Pro.')">Type a number</button>
-        </div>
-      }
-      @if (checks()?.smsPossible && !checks()?.smsAllowed && pro()) {
-        <div class="check">
-          <p><b>Send SMS by itself</b><br />Test build only. The Play Store version opens your SMS app instead, one tap to send.</p>
-          <button class="secondary" (click)="allowSms()">Allow</button>
-        </div>
-      }
-
-      @if (savedTrips().length) {
-        <h3>Saved trips</h3>
-        <ul class="list manage">
-          @for (r of savedTrips(); track r.label; let i = $index) {
-            <li>
-              <p><b>{{ r.label }}</b> {{ r.trip.name }}</p>
-              <p class="quiet">Message when the alarm rings: {{ autoNames(r) }}</p>
-              <button class="link" (click)="openAuto(i)">Choose who</button>
-              <button class="link" (click)="pinSaved(i)" [disabled]="!pro()">Add to home screen</button>
-              <button class="link" (click)="removeSaved(i)">Remove</button>
-            </li>
-          }
-        </ul>
-      }
-      <div class="locked" [class.off]="!pro()" (click)="pro() || openPro('Live traffic is part of Pro.')">
-        <label for="key">Google Maps key</label>
-        <input id="key" type="text" autocomplete="off" [disabled]="!pro()" [value]="mapsKey()" (input)="mapsKey.set($any($event.target).value)" />
-        <p class="quiet">With a Routes API key, arrival time uses live traffic. Without one, the app measures how fast you are moving.</p>
-      </div>
-      <p class="quiet">Bus routes from BMTC via Vonter/bmtc-gtfs, ODbL, dated {{ dataDate() }}.</p>
-    </details>
+    }
   </main>
 
-  <footer>
-    @if (error()) { <p class="note" role="alert">{{ error() }}</p> }
-    @if (minutesAway() !== null && minutesAway()! <= lead()) {
-      <p class="note">You're already within {{ lead() }} min, so it will ring right away.</p>
-    }
-    @if (t) {
+  @if (t && page() !== 'settings') {
+    <footer>
+      @if (minutesAway() !== null && minutesAway()! <= lead()) {
+        <p class="note">Already within {{ lead() }} min: it rings right away.</p>
+      }
       <div class="save" role="group" aria-label="Save this trip as">
-        <span>Save as @if (!pro()) { <span class="tag">Pro</span> }</span>
         @for (label of ['Home', 'Office']; track label) {
-          <button [attr.aria-pressed]="isSaved(label)" (click)="saveTrip(label)">{{ label }}</button>
+          <button [attr.aria-pressed]="isSaved(label)" (click)="saveTrip(label)">
+            <svg viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons[savedIcon(label)]" /></svg>{{ label }}
+          </button>
         }
-        <button [attr.aria-pressed]="isSaved(t.name)" (click)="saveTrip(t.name)">Other</button>
+        <button [attr.aria-pressed]="isSaved(t.name)" (click)="saveTrip(t.name)">
+          <svg viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons['star']" /></svg>Save
+        </button>
+        @if (!pro()) { <span class="tag">Pro</span> }
       </div>
+      <div class="controls">
+        <div class="stepper" role="group" aria-label="Minutes before arrival">
+          <button (click)="changeLead(-1)" aria-label="One minute less">&minus;</button>
+          <p><b>{{ lead() }} min</b> before</p>
+          <button (click)="changeLead(1)" aria-label="One minute more">+</button>
+        </div>
+        <div class="tabs" role="group" aria-label="Ring as">
+          <button [attr.aria-pressed]="style() === 'alarm'" (click)="style.set('alarm')">Alarm</button>
+          <button [attr.aria-pressed]="style() === 'call'" (click)="style.set('call')">Call</button>
+        </div>
+      </div>
+      <button class="primary" [disabled]="starting()" (click)="start()">Wake me before this stop</button>
+    </footer>
+  }
+
+  <nav class="tabbar" aria-label="Main">
+    @for (tab of [{ key: 'bus', icon: 'directions_bus', label: 'My bus' }, { key: 'place', icon: 'location_on', label: 'A place' }, { key: 'settings', icon: 'settings', label: 'Settings' }]; track tab.key) {
+      <button [attr.aria-current]="page() === tab.key ? 'page' : null" (click)="setMode($any(tab.key))">
+        <span class="tab-icon">
+          <svg viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons[tab.icon]" /></svg>
+          @if (tab.key === 'settings' && failedChecks().length) { <i class="dot" aria-label="Something to fix"></i> }
+        </span>
+        {{ tab.label }}
+      </button>
     }
-    <div class="controls">
-      <div class="stepper" role="group" aria-label="Minutes before arrival">
-        <button (click)="changeLead(-1)" aria-label="One minute less">&minus;</button>
-        <p><b>{{ lead() }} min</b> before</p>
-        <button (click)="changeLead(1)" aria-label="One minute more">+</button>
-      </div>
-      <div class="tabs" role="group" aria-label="Ring as">
-        <button [attr.aria-pressed]="style() === 'alarm'" (click)="style.set('alarm')">Alarm</button>
-        <button [attr.aria-pressed]="style() === 'call'" (click)="style.set('call')">Call</button>
-      </div>
-    </div>
-    <button class="primary" [disabled]="!t || starting()" (click)="start()">{{ t ? 'Wake me before this stop' : 'Choose where you get down' }}</button>
-  </footer>
+  </nav>
 }
 
 @if (showPro()) {
   <div class="sheet-bg" (click)="showPro.set(false)"></div>
   <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="pro-title">
-    <p class="led" id="pro-title">Bus Bell Pro</p>
-    @if (proReason()) { <p class="reason">{{ proReason() }}</p> }
-    <ul class="features">
-      @for (f of proFeatures; track f.title) {
-        <li><b>{{ f.title }}</b><span>{{ f.text }}</span></li>
+    <div class="sheet-head">
+      <p class="led" id="pro-title">Bus Bell Pro</p>
+      <button class="icon-close" (click)="showPro.set(false)" aria-label="Close">
+        <svg viewBox="0 -960 960 960"><path [attr.d]="icons['close']" /></svg>
+      </button>
+    </div>
+    <div class="tiles" role="group" aria-label="What Pro adds">
+      @for (f of proFeatures; track f.key) {
+        <button class="tile" [attr.aria-pressed]="proTile() === f.key" (click)="proTile.set(f.key)">
+          <svg viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons[f.icon]" /></svg>
+          {{ f.title }}
+        </button>
       }
-    </ul>
-    <p class="quiet">Pay once, keep it. The basic alarm stays free.</p>
+    </div>
+    <p class="tile-text" aria-live="polite">{{ proTileText() }}</p>
     @if (pro()) {
-      <p class="lead-line">Pro is on. Thank you!</p>
+      <p class="ok-line"><svg viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons['check_circle']" /></svg>Pro is on</p>
     } @else {
-      <button class="primary" (click)="buy()">Get Pro{{ proState()?.price ? ' for ' + proState()!.price : '' }}</button>
-      <button class="link" (click)="restore()">I already bought it</button>
+      <button class="primary" (click)="buy()">Get Pro{{ proState()?.price ? ' · ' + proState()!.price : '' }} <small>once</small></button>
+      <button class="link center" (click)="restore()">Restore purchase</button>
     }
     @if (proMessage()) { <p class="note" role="status">{{ proMessage() }}</p> }
     @if (proState()?.testBuild) {
       <label class="switch">
         <input type="checkbox" [checked]="proState()?.testPro" (change)="setTestPro($any($event.target).checked)" />
-        Test build: turn Pro on without paying
+        Test build: Pro without paying
       </label>
     }
-    <button class="secondary" (click)="showPro.set(false)">{{ pro() ? 'Done' : 'Not now' }}</button>
   </section>
 }
 
 @if (sheet(); as sh) {
   <div class="sheet-bg" (click)="sheet.set(null)"></div>
   <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="msg-title">
-    <h2 id="msg-title" class="sheet-title">
-      @if (sh.mode === 'send') { Message contacts } @else { {{ savedTrips()[sh.index].label }}: message when the alarm rings }
-    </h2>
-    @if (contacts().length) {
-      <div class="section-head">
-        <p class="quiet">{{ picked().length }} of {{ contacts().length }} chosen</p>
-        <button class="link" (click)="pickAll()">{{ allPicked() ? 'Clear all' : 'Select all' }}</button>
-      </div>
-      <ul class="list picks">
-        @for (c of contacts(); track c.phone) {
-          <li>
-            <label>
-              <input type="checkbox" [checked]="picked().includes(c.phone)" (change)="togglePick(c.phone)" />
-              <b>{{ c.name }}</b><span>{{ c.phone }}</span>
-            </label>
-          </li>
+    <div class="sheet-head">
+      <h2 id="msg-title" class="sheet-title">
+        @if (sh.mode === 'send') { Message } @else {
+          <svg viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons[savedIcon(savedTrips()[sh.index].label)]" /></svg>
+          When the alarm rings
         }
-      </ul>
-    } @else {
-      <p>No trusted contacts yet.</p>
-    }
-    <button class="link" (click)="addFromPhone()">+ Add from phone contacts</button>
+      </h2>
+      <button class="icon-close" (click)="sheet.set(null)" aria-label="Close">
+        <svg viewBox="0 -960 960 960"><path [attr.d]="icons['close']" /></svg>
+      </button>
+    </div>
+
+    <div class="people" role="group" aria-label="Who">
+      @if (contacts().length > 1) {
+        <button class="person" [attr.aria-pressed]="allPicked()" (click)="pickAll()">
+          <span class="avatar all"><svg viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons['group']" /></svg></span>
+          <span class="person-name">All</span>
+        </button>
+      }
+      @for (c of contacts(); track c.phone; let i = $index) {
+        <button class="person" [attr.aria-pressed]="picked().includes(c.phone)" (click)="togglePick(c.phone)" [attr.aria-label]="c.name">
+          <span class="avatar" [style.background]="tint(i)">{{ initial(c.name) }}</span>
+          <span class="person-name">{{ firstName(c.name) }}</span>
+        </button>
+      }
+      <button class="person" (click)="addFromPhone()" aria-label="Add from phone contacts">
+        <span class="avatar add"><svg viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons['person_add']" /></svg></span>
+        <span class="person-name">Add</span>
+      </button>
+    </div>
 
     @if (sh.mode === 'send') {
-      <label for="msg-text">Message</label>
-      <textarea id="msg-text" rows="2" [value]="sh.text" (input)="setSheetText($any($event.target).value)"></textarea>
+      <textarea class="bubble" rows="2" aria-label="Message" [value]="sh.text" (input)="setSheetText($any($event.target).value)"></textarea>
       <div class="row two">
-        <button class="primary" [disabled]="!picked().length" (click)="send('sms')">Send SMS</button>
-        <button class="secondary" [disabled]="!picked().length" (click)="send('whatsapp')">WhatsApp</button>
+        <button class="primary with-icon" [disabled]="!picked().length" (click)="send('sms')">
+          <svg viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons['sms']" /></svg>SMS
+          @if (checks()?.smsAllowed) { <span class="mini">auto</span> }
+        </button>
+        <button class="secondary with-icon" [disabled]="!picked().length" (click)="send('whatsapp')">
+          <svg viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons['chat']" /></svg>WhatsApp
+        </button>
       </div>
-      <p class="quiet">
-        @if (checks()?.smsAllowed) { SMS goes out straight away. } @else { Your SMS app opens with everyone filled in; press send. }
-        WhatsApp opens the chat, or its own list where you tick several chats.
-      </p>
     } @else {
       @let st = savedTrips()[sh.index];
-      <p class="quiet">
-        When this trip's alarm rings, they get: "{{ st.label === 'Home' ? 'Almost home! About 10 min away.' : 'On the bus. About 10 min from ' + st.trip.name + '.' }}"
-        @if (checks()?.smsAllowed) { It goes by SMS, automatically. } @else { A notification lets you send it by SMS or WhatsApp in one tap. }
+      <p class="bubble">{{ st.label === 'Home' ? 'Almost home! About 10 min away.' : 'On the bus. About 10 min from ' + st.trip.name + '.' }}</p>
+      <p class="hint">
+        <svg viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons[checks()?.smsAllowed ? 'bolt' : 'notifications_active']" /></svg>
+        {{ checks()?.smsAllowed ? 'Sends by SMS on its own' : 'One tap from a notification' }}
       </p>
       <button class="primary" (click)="saveAuto()">Save</button>
     }
     @if (sheetMessage()) { <p class="note" role="status">{{ sheetMessage() }}</p> }
-    <button class="secondary" (click)="sheet.set(null)">{{ sheetMessage().startsWith('SMS sent') ? 'Done' : 'Close' }}</button>
   </section>
 }

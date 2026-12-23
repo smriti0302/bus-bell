@@ -1,5 +1,6 @@
 import { DatePipe } from '@angular/common';
-import { Component, ElementRef, computed, effect, signal, viewChild } from '@angular/core';
+import { ICONS } from './icons';
+import { Component, ElementRef, Injector, afterNextRender, computed, effect, inject, signal, viewChild } from '@angular/core';
 import * as L from 'leaflet';
 import { Checks, PhoneChecks, ProState, RingStyle, StartOptions, Status, bell, onPhone } from './bell';
 import {
@@ -29,9 +30,12 @@ function save(key: string, value: unknown) {
 export class App {
   readonly onPhone = onPhone;
   readonly Math = Math;
+  readonly icons = ICONS;
+  private readonly injector = inject(Injector);
 
   // Choosing
-  readonly mode = signal<'bus' | 'place'>(saved('mode', 'bus'));
+  readonly page = signal<'bus' | 'place' | 'settings'>(saved('page', 'bus'));
+  readonly mode = computed(() => (this.page() === 'place' ? 'place' : 'bus'));
   readonly me = signal<Point | null>(null);
   readonly busesReady = signal(false);
   readonly dataDate = signal('');
@@ -60,13 +64,15 @@ export class App {
   readonly proReason = signal('');
   readonly proMessage = signal('');
   readonly proFeatures = [
-    { title: 'Second ring', text: 'Rings again 2 minutes later unless you press "I\'m awake".' },
-    { title: 'Missed-stop rescue', text: 'If you ride past your stop, it rings and names the next one.' },
-    { title: 'Wrong-bus warning', text: 'Rings if your bus leaves its usual route.' },
-    { title: 'Home and Office in one tap', text: 'Start a saved trip straight from your home screen.' },
-    { title: 'Message contacts', text: 'Tell trusted contacts by SMS or WhatsApp, even automatically when going home.' },
-    { title: 'Live traffic', text: 'Use Google traffic times with your own Maps key.' },
+    { key: 'second', icon: 'snooze', title: 'Second ring', text: 'Rings again in 2 min unless you tap "I\'m awake".' },
+    { key: 'missed', icon: 'skip_next', title: 'Missed-stop rescue', text: 'Rode past? It rings and names the next stop.' },
+    { key: 'wrong', icon: 'alt_route', title: 'Wrong-bus alert', text: 'Rings if your bus leaves its route.' },
+    { key: 'saved', icon: 'home', title: 'Home & Office', text: 'Start saved trips in one tap, even from your home screen.' },
+    { key: 'contacts', icon: 'forum', title: 'Message contacts', text: 'SMS or WhatsApp your people, even automatically.' },
+    { key: 'traffic', icon: 'traffic', title: 'Live traffic', text: 'Arrival time from Google traffic, with your own key.' },
   ];
+  readonly proTile = signal('second');
+  readonly proTileText = computed(() => this.proFeatures.find((f) => f.key === this.proTile())?.text ?? '');
 
   // Travelling
   readonly status = signal<Status | null>(null);
@@ -125,7 +131,7 @@ export class App {
       { enableHighAccuracy: true, maximumAge: 15000 },
     );
 
-    effect(() => save('mode', this.mode()));
+    effect(() => save('page', this.page() === 'settings' ? this.mode() : this.page()));
     effect(() => save('lead', this.lead()));
     effect(() => save('style', this.style()));
     effect(() => save('mapsKey', this.mapsKey()));
@@ -160,8 +166,16 @@ export class App {
     this.checks.set(await bell.checks());
   }
 
-  setMode(mode: 'bus' | 'place') {
-    this.mode.set(mode);
+  setMode(mode: 'bus' | 'place' | 'settings') {
+    // Each page opens at its top, once Angular has drawn it.
+    afterNextRender(() => document.querySelector('main')?.scrollTo(0, 0), { injector: this.injector });
+    if (mode === 'settings') {
+      this.page.set('settings');
+      this.readChecks();
+      return;
+    }
+    if (mode === this.page()) return;
+    this.page.set(mode);
     this.trip.set(null);
     this.error.set('');
   }
@@ -241,6 +255,7 @@ export class App {
 
   openPro(reason = '') {
     this.proReason.set(reason);
+    this.proTile.set(reason || 'second');
     this.proMessage.set('');
     this.showPro.set(true);
   }
@@ -276,7 +291,7 @@ export class App {
 
   saveTrip(label: string) {
     const t = this.trip();
-    if (!t || !this.needPro('Save trips like Home and Office, then start them in one tap.')) return;
+    if (!t || !this.needPro('saved')) return;
     this.savedTrips.update((list) => {
       const old = list.find((s) => s.label === label);
       return [{ label, trip: t, notify: old?.notify }, ...list.filter((s) => s.label !== label)].slice(0, 4);
@@ -284,7 +299,7 @@ export class App {
   }
 
   startSaved(s: SavedTrip) {
-    if (!this.needPro('Saved trips are part of Pro.')) return;
+    if (!this.needPro('saved')) return;
     this.trip.set(s.trip);
     this.start(s.trip);
   }
@@ -327,20 +342,20 @@ export class App {
 
   tellContacts() {
     const s = this.status();
-    if (!s || !this.needPro('Messaging contacts is part of Pro.')) return;
+    if (!s || !this.needPro('contacts')) return;
     const mins = Math.max(1, Math.round(s.etaSeconds / 60));
     this.openMessage(s.etaSeconds > 0 ? `On the bus. About ${mins} min from ${s.name}.` : `On my way to ${s.name}.`);
   }
 
   openMessage(text: string) {
-    if (!this.needPro('Messaging contacts is part of Pro.')) return;
+    if (!this.needPro('contacts')) return;
     this.picked.set([]);
     this.sheetMessage.set('');
     this.sheet.set({ mode: 'send', text });
   }
 
   openAuto(index: number) {
-    if (!this.needPro('Auto-messages are part of Pro.')) return;
+    if (!this.needPro('contacts')) return;
     this.picked.set((this.savedTrips()[index].notify ?? []).map((c) => c.phone));
     this.sheetMessage.set('');
     this.sheet.set({ mode: 'auto', index });
@@ -380,8 +395,25 @@ export class App {
     this.sheet.set(null);
   }
 
+  /** Bubble colour for a contact, from the Sunset ride palette. */
+  tint(i: number): string {
+    return ['#b83b5e', '#6a2c70', '#f08a5d', '#2b193d'][i % 4];
+  }
+
+  initial(name: string): string {
+    return (name.trim()[0] ?? '?').toUpperCase();
+  }
+
+  firstName(name: string): string {
+    return name.trim().split(/\s+/)[0] ?? name;
+  }
+
+  savedIcon(label: string): string {
+    return label === 'Home' ? 'home' : label === 'Office' ? 'work' : 'star';
+  }
+
   autoNames(s: SavedTrip): string {
-    return s.notify?.length ? s.notify.map((c) => c.name).join(', ') : 'Off';
+    return s.notify?.length ? s.notify.map((c) => this.firstName(c.name)).join(', ') : 'No message';
   }
 
   async addFromPhone() {
