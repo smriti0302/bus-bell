@@ -10,7 +10,9 @@ export interface RouteMatch extends Route { near: boolean }
 export interface Trip extends Point {
   title: string; name: string; path: number[]; destAlong?: number; after?: [string, number][];
 }
-export interface SavedTrip { label: string; trip: Trip }
+export interface Contact { name: string; phone: string }
+/** notify: trusted contacts messaged automatically when this trip's alarm rings (Pro). */
+export interface SavedTrip { label: string; trip: Trip; notify?: Contact[] }
 
 type BusFile = { version: string; stops: [string, number, number][]; routes: [string, string, number, number[], number[]][] };
 

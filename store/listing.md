@@ -21,7 +21,7 @@ PRO, one payment
 - Missed-stop rescue: rings and names the next stop if you ride past
 - Wrong-bus warning if your bus leaves its route
 - Home and Office trips in one tap from your home screen
-- Tell family on WhatsApp straight from the alarm
+- Trusted contacts: message them by SMS or WhatsApp, or get a ready-to-send message when you're nearly home
 - Live traffic with your own Google Maps key
 
 Bus data is unofficial and may miss some routes. Always keep an eye on where you are.

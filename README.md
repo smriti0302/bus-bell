@@ -33,8 +33,13 @@ Copy the APK to the phone, open it, and allow installing from that app when aske
 
 ## Free and Pro
 Free: bus or place, one ring, alarm or call. Pro (one-time purchase, product ID `pro`): second ring,
-missed-stop rescue, wrong-bus warning, saved Home/Office trips with home screen shortcuts, tell family,
-live traffic. The test APK has a switch to turn Pro on without paying. The Google Play version does not.
+missed-stop rescue, wrong-bus warning, saved Home/Office trips with home screen shortcuts, trusted contacts
+(message some or all by SMS or WhatsApp, and per saved trip a message when the alarm rings), live traffic.
+
+**Automatic SMS is in the test APK only.** Google Play lets only default SMS apps hold the SEND_SMS
+permission, so it is declared in `android/app/src/debug/AndroidManifest.xml` and never reaches the Play build.
+In the Play build the alarm shows a notification instead: one tap opens the SMS app (or WhatsApp) filled in.
+WhatsApp messages always need you to press send. The test APK has a switch to turn Pro on without paying. The Google Play version does not.
 
 ## Publish on Google Play
 1. **Make your upload key (once).** Actions tab > "Make upload key (run once)" > Run workflow.
@@ -71,6 +76,7 @@ The bus data licence (ODbL) asks you to share `public/buses.json` openly, e.g. i
 | `src/app/bell.ts` | Link between Angular and Android |
 | `android/.../Store.java` | Google Play purchase of Pro |
 | `android/.../StartTripActivity.java` | Home screen shortcuts for saved trips |
+| `android/.../Messages.java` | SMS and WhatsApp to trusted contacts |
 | `scripts/build-buses.mjs` | Node script that makes `public/buses.json` |
 | `android/.../TrackerService.java` | Follows your location and keeps moving one system alarm |
 | `android/.../Eta.java` | Arrival time maths |

@@ -49,7 +49,7 @@
       }
       @if (s!.problem) { <p class="note">{{ s!.problem }}</p> }
       @if (!onPhone) { <p class="note">Browser preview with a pretend trip. Alarms only work in the phone app.</p> }
-      <button class="secondary" (click)="tellFamily()">Tell family @if (!pro()) { <span class="tag">Pro</span> }</button>
+      <button class="secondary" (click)="tellContacts()">Message contacts @if (!pro()) { <span class="tag">Pro</span> }</button>
       <button class="secondary" (click)="cancel()">Cancel trip</button>
     }
   </main>
@@ -98,7 +98,10 @@
 
     @if (recents().length && !t && !busQuery() && !placeQuery()) {
       <section>
-        <h2>Recent trips</h2>
+        <div class="section-head">
+          <h2>Recent trips</h2>
+          <button class="link" (click)="clearRecents()">Clear</button>
+        </div>
         <ul class="list">
           @for (r of recents(); track r.title + r.name) {
             <li><button (click)="pickRecent(r)"><b>{{ r.name }}</b><span>{{ r.path.length ? 'Bus ' + r.title : 'Place' }}</span></button></li>
@@ -189,23 +192,52 @@
       @if (testMessage()) { <p class="quiet" role="status">{{ testMessage() }}</p> }
 
       <h2 class="pro-heading">Pro settings @if (!pro()) { <button class="tag" (click)="openPro()">Get Pro</button> }</h2>
+      <h3>Trusted contacts</h3>
+      @if (contacts().length) {
+        <ul class="list manage">
+          @for (c of contacts(); track c.phone) {
+            <li><p><b>{{ c.name }}</b> {{ c.phone }}</p><button class="link" (click)="removeContact(c.phone)">Remove</button></li>
+          }
+        </ul>
+      } @else {
+        <p class="quiet">People you message about your trips, like family.</p>
+      }
+      @if (adding()) {
+        <form class="add-contact" (submit)="$event.preventDefault(); addContact(newName.value, newPhone.value) && (newName.value = newPhone.value = '')">
+          <label for="new-name">Name</label>
+          <input #newName id="new-name" type="text" autocomplete="name" placeholder="Amma" />
+          <label for="new-phone">Mobile number</label>
+          <input #newPhone id="new-phone" type="tel" autocomplete="tel" placeholder="98450 12345" />
+          @if (sheetMessage() && !sheet()) { <p class="note" role="alert">{{ sheetMessage() }}</p> }
+          <div class="row"><button class="secondary" type="submit">Add</button><button class="link" type="button" (click)="adding.set(false)">Cancel</button></div>
+        </form>
+      } @else {
+        <div class="row">
+          <button class="secondary" (click)="pro() ? addFromPhone() : openPro('Trusted contacts are part of Pro.')">Add from contacts</button>
+          <button class="link" (click)="pro() ? adding.set(true) : openPro('Trusted contacts are part of Pro.')">Type a number</button>
+        </div>
+      }
+      @if (checks()?.smsPossible && !checks()?.smsAllowed && pro()) {
+        <div class="check">
+          <p><b>Send SMS by itself</b><br />Test build only. The Play Store version opens your SMS app instead, one tap to send.</p>
+          <button class="secondary" (click)="allowSms()">Allow</button>
+        </div>
+      }
+
       @if (savedTrips().length) {
+        <h3>Saved trips</h3>
         <ul class="list manage">
           @for (r of savedTrips(); track r.label; let i = $index) {
             <li>
               <p><b>{{ r.label }}</b> {{ r.trip.name }}</p>
+              <p class="quiet">Message when the alarm rings: {{ autoNames(r) }}</p>
+              <button class="link" (click)="openAuto(i)">Choose who</button>
               <button class="link" (click)="pinSaved(i)" [disabled]="!pro()">Add to home screen</button>
               <button class="link" (click)="removeSaved(i)">Remove</button>
             </li>
           }
         </ul>
       }
-      <div class="locked" [class.off]="!pro()" (click)="pro() || openPro('Tell family is part of Pro.')">
-        <label for="family">Family WhatsApp number</label>
-        <input id="family" type="tel" autocomplete="tel" placeholder="98450 12345" [disabled]="!pro()"
-          [value]="family()" (input)="family.set($any($event.target).value)" />
-        <p class="quiet">"Tell family" opens WhatsApp to this number. Leave it empty to choose each time.</p>
-      </div>
       <div class="locked" [class.off]="!pro()" (click)="pro() || openPro('Live traffic is part of Pro.')">
         <label for="key">Google Maps key</label>
         <input id="key" type="text" autocomplete="off" [disabled]="!pro()" [value]="mapsKey()" (input)="mapsKey.set($any($event.target).value)" />
@@ -269,5 +301,55 @@
       </label>
     }
     <button class="secondary" (click)="showPro.set(false)">{{ pro() ? 'Done' : 'Not now' }}</button>
+  </section>
+}
+
+@if (sheet(); as sh) {
+  <div class="sheet-bg" (click)="sheet.set(null)"></div>
+  <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="msg-title">
+    <h2 id="msg-title" class="sheet-title">
+      @if (sh.mode === 'send') { Message contacts } @else { {{ savedTrips()[sh.index].label }}: message when the alarm rings }
+    </h2>
+    @if (contacts().length) {
+      <div class="section-head">
+        <p class="quiet">{{ picked().length }} of {{ contacts().length }} chosen</p>
+        <button class="link" (click)="pickAll()">{{ allPicked() ? 'Clear all' : 'Select all' }}</button>
+      </div>
+      <ul class="list picks">
+        @for (c of contacts(); track c.phone) {
+          <li>
+            <label>
+              <input type="checkbox" [checked]="picked().includes(c.phone)" (change)="togglePick(c.phone)" />
+              <b>{{ c.name }}</b><span>{{ c.phone }}</span>
+            </label>
+          </li>
+        }
+      </ul>
+    } @else {
+      <p>No trusted contacts yet.</p>
+    }
+    <button class="link" (click)="addFromPhone()">+ Add from phone contacts</button>
+
+    @if (sh.mode === 'send') {
+      <label for="msg-text">Message</label>
+      <textarea id="msg-text" rows="2" [value]="sh.text" (input)="setSheetText($any($event.target).value)"></textarea>
+      <div class="row two">
+        <button class="primary" [disabled]="!picked().length" (click)="send('sms')">Send SMS</button>
+        <button class="secondary" [disabled]="!picked().length" (click)="send('whatsapp')">WhatsApp</button>
+      </div>
+      <p class="quiet">
+        @if (checks()?.smsAllowed) { SMS goes out straight away. } @else { Your SMS app opens with everyone filled in; press send. }
+        WhatsApp opens the chat, or its own list where you tick several chats.
+      </p>
+    } @else {
+      @let st = savedTrips()[sh.index];
+      <p class="quiet">
+        When this trip's alarm rings, they get: "{{ st.label === 'Home' ? 'Almost home! About 10 min away.' : 'On the bus. About 10 min from ' + st.trip.name + '.' }}"
+        @if (checks()?.smsAllowed) { It goes by SMS, automatically. } @else { A notification lets you send it by SMS or WhatsApp in one tap. }
+      </p>
+      <button class="primary" (click)="saveAuto()">Save</button>
+    }
+    @if (sheetMessage()) { <p class="note" role="status">{{ sheetMessage() }}</p> }
+    <button class="secondary" (click)="sheet.set(null)">{{ sheetMessage().startsWith('SMS sent') ? 'Done' : 'Close' }}</button>
   </section>
 }

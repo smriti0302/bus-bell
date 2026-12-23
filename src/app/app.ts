@@ -1,9 +1,9 @@
 import { DatePipe } from '@angular/common';
 import { Component, ElementRef, computed, effect, signal, viewChild } from '@angular/core';
 import * as L from 'leaflet';
-import { Checks, ProState, RingStyle, Status, bell, onPhone } from './bell';
+import { Checks, PhoneChecks, ProState, RingStyle, StartOptions, Status, bell, onPhone } from './bell';
 import {
-  Point, RouteMatch, SavedTrip, Stop, Trip, estimateMinutes, findRoutes, findStops, loadBuses, metres, nearestIndex, routeStops,
+  Contact, Point, RouteMatch, SavedTrip, Stop, Trip, estimateMinutes, findRoutes, findStops, loadBuses, metres, nearestIndex, routeStops,
 } from './buses';
 
 const BENGALURU: Point = { lat: 12.9766, lng: 77.5713 };
@@ -49,8 +49,8 @@ export class App {
   readonly lead = signal<number>(saved('lead', 10));
   readonly style = signal<RingStyle>(saved('style', 'alarm'));
   readonly mapsKey = signal<string>(saved('mapsKey', ''));
-  readonly family = signal<string>(saved('family', ''));
-  readonly checks = signal<Checks | null>(null);
+  readonly contacts = signal<Contact[]>(saved('contacts', []));
+  readonly checks = signal<PhoneChecks | null>(null);
   readonly testMessage = signal('');
 
   // Pro
@@ -64,7 +64,7 @@ export class App {
     { title: 'Missed-stop rescue', text: 'If you ride past your stop, it rings and names the next one.' },
     { title: 'Wrong-bus warning', text: 'Rings if your bus leaves its usual route.' },
     { title: 'Home and Office in one tap', text: 'Start a saved trip straight from your home screen.' },
-    { title: 'Tell family', text: 'Send "about 10 min away" on WhatsApp from the alarm.' },
+    { title: 'Message contacts', text: 'Tell trusted contacts by SMS or WhatsApp, even automatically when going home.' },
     { title: 'Live traffic', text: 'Use Google traffic times with your own Maps key.' },
   ];
 
@@ -130,10 +130,10 @@ export class App {
     effect(() => save('style', this.style()));
     effect(() => save('mapsKey', this.mapsKey()));
     effect(() => save('recents', this.recents()));
-    effect(() => save('family', this.family()));
+    effect(() => save('contacts', this.contacts()));
     effect(() => save('savedTrips', this.savedTrips()));
-    effect(() => bell.saveTrips({ items: this.savedTrips() }));
-    effect(() => bell.saveSettings({ lead: this.lead(), style: this.style(), mapsKey: this.mapsKey(), family: this.family() }));
+    effect(() => bell.saveTrips({ items: this.savedTrips().map((s) => ({ label: s.label, trip: this.withMessage(s.trip, s) })) }));
+    effect(() => bell.saveSettings({ lead: this.lead(), style: this.style(), mapsKey: this.mapsKey() }));
     effect(() => this.drawMap(this.mapBox()?.nativeElement, this.me(), this.trip()));
 
     bell.proStatus().then((p) => this.proState.set(p));
@@ -152,6 +152,7 @@ export class App {
     const s = await bell.status();
     this.now.set(Date.now());
     if (s.etaSeconds > this.longestEta()) this.longestEta.set(s.etaSeconds);
+    if (s.pendingMessage) this.openMessage(s.pendingMessage); // from the ring screen's button
     this.status.set(s);
   }
 
@@ -276,7 +277,10 @@ export class App {
   saveTrip(label: string) {
     const t = this.trip();
     if (!t || !this.needPro('Save trips like Home and Office, then start them in one tap.')) return;
-    this.savedTrips.update((list) => [{ label, trip: t }, ...list.filter((s) => s.label !== label)].slice(0, 4));
+    this.savedTrips.update((list) => {
+      const old = list.find((s) => s.label === label);
+      return [{ label, trip: t, notify: old?.notify }, ...list.filter((s) => s.label !== label)].slice(0, 4);
+    });
   }
 
   startSaved(s: SavedTrip) {
@@ -299,14 +303,116 @@ export class App {
 
   isSaved(label: string): boolean {
     const t = this.trip();
-    return this.savedTrips().some((s) => s.label === label && s.trip.name === t?.name && s.trip.lat === t?.lat);
+    return !!t && this.savedTrips().some((s) => s.label === label && this.sameTrip(s.trip, t));
   }
 
-  tellFamily() {
+  // ---- Trusted contacts and messages ----
+
+  readonly sheet = signal<{ mode: 'send'; text: string } | { mode: 'auto'; index: number } | null>(null);
+  readonly picked = signal<string[]>([]); // phone numbers ticked in the sheet
+  readonly sheetMessage = signal('');
+  readonly allPicked = computed(() => this.contacts().length > 0 && this.picked().length === this.contacts().length);
+  readonly adding = signal(false);
+
+  sameTrip(a: Trip, b: Trip): boolean {
+    return a.name === b.name && a.lat === b.lat && a.lng === b.lng;
+  }
+
+  /** Adds the auto-message for a saved trip. {min} becomes the minutes left when the alarm rings. */
+  withMessage(t: Trip, s?: SavedTrip): StartOptions {
+    if (!s?.notify?.length) return t;
+    const notifyText = s.label === 'Home' ? 'Almost home! About {min} min away.' : `On the bus. About {min} min from ${t.name}.`;
+    return { ...t, notify: s.notify, notifyText };
+  }
+
+  tellContacts() {
     const s = this.status();
-    if (!s || !this.needPro('Tell family is part of Pro.')) return;
+    if (!s || !this.needPro('Messaging contacts is part of Pro.')) return;
     const mins = Math.max(1, Math.round(s.etaSeconds / 60));
-    bell.share({ text: s.etaSeconds > 0 ? `On the bus. About ${mins} min from ${s.name}.` : `On my way to ${s.name}.` });
+    this.openMessage(s.etaSeconds > 0 ? `On the bus. About ${mins} min from ${s.name}.` : `On my way to ${s.name}.`);
+  }
+
+  openMessage(text: string) {
+    if (!this.needPro('Messaging contacts is part of Pro.')) return;
+    this.picked.set([]);
+    this.sheetMessage.set('');
+    this.sheet.set({ mode: 'send', text });
+  }
+
+  openAuto(index: number) {
+    if (!this.needPro('Auto-messages are part of Pro.')) return;
+    this.picked.set((this.savedTrips()[index].notify ?? []).map((c) => c.phone));
+    this.sheetMessage.set('');
+    this.sheet.set({ mode: 'auto', index });
+  }
+
+  togglePick(phone: string) {
+    this.picked.update((p) => (p.includes(phone) ? p.filter((x) => x !== phone) : [...p, phone]));
+  }
+
+  pickAll() {
+    this.picked.set(this.allPicked() ? [] : this.contacts().map((c) => c.phone));
+  }
+
+  setSheetText(text: string) {
+    const sh = this.sheet();
+    if (sh?.mode === 'send') this.sheet.set({ mode: 'send', text });
+  }
+
+  async send(via: 'sms' | 'whatsapp') {
+    const sh = this.sheet();
+    if (sh?.mode !== 'send') return;
+    try {
+      const r = await bell.sendMessage({ phones: this.picked(), text: sh.text, via });
+      const n = this.picked().length;
+      if (r.sent) this.sheetMessage.set(`SMS sent to ${n === 1 ? '1 person' : n + ' people'}.`);
+      else this.sheet.set(null);
+    } catch (e) {
+      this.sheetMessage.set((e as Error).message);
+    }
+  }
+
+  saveAuto() {
+    const sh = this.sheet();
+    if (sh?.mode !== 'auto') return;
+    const notify = this.contacts().filter((c) => this.picked().includes(c.phone));
+    this.savedTrips.update((list) => list.map((s, i) => (i === sh.index ? { ...s, notify } : s)));
+    this.sheet.set(null);
+  }
+
+  autoNames(s: SavedTrip): string {
+    return s.notify?.length ? s.notify.map((c) => c.name).join(', ') : 'Off';
+  }
+
+  async addFromPhone() {
+    const c = await bell.pickContact();
+    if (c.phone) this.addContact(c.name || c.phone, c.phone);
+  }
+
+  addContact(name: string, phone: string): boolean {
+    const digits = (x: string) => x.replace(/\D/g, '').slice(-10);
+    if (digits(phone).length < 10) {
+      this.sheetMessage.set('Enter a full mobile number.');
+      return false;
+    }
+    this.contacts.update((list) => [...list.filter((c) => digits(c.phone) !== digits(phone)), { name: name.trim() || phone, phone }]);
+    this.sheetMessage.set('');
+    this.adding.set(false);
+    return true;
+  }
+
+  removeContact(phone: string) {
+    this.contacts.update((list) => list.filter((c) => c.phone !== phone));
+    this.picked.update((p) => p.filter((x) => x !== phone));
+    this.savedTrips.update((list) => list.map((s) => ({ ...s, notify: s.notify?.filter((c) => c.phone !== phone) })));
+  }
+
+  allowSms() {
+    bell.allowSms();
+  }
+
+  clearRecents() {
+    this.recents.set([]);
   }
 
   changeLead(by: number) {
@@ -320,9 +426,8 @@ export class App {
     this.starting.set(true);
     try {
       this.longestEta.set(1);
-      await bell.start({
-        ...t, lead: this.lead(), style: this.style(), mapsKey: this.mapsKey().trim(),
-      });
+      const savedAs = this.savedTrips().find((s) => this.sameTrip(s.trip, t));
+      await bell.start({ ...this.withMessage(t, savedAs), lead: this.lead(), style: this.style(), mapsKey: this.mapsKey().trim() });
       this.recents.update((r) => [t, ...r.filter((x) => x.title !== t.title || x.name !== t.name)].slice(0, 4));
       await this.refresh();
     } catch (e) {
@@ -371,11 +476,11 @@ export class App {
       this.map.on('click', (e) => this.trip.set({ title: 'Place', name: 'Pinned spot', lat: e.latlng.lat, lng: e.latlng.lng, path: [] }));
     }
     if (me) {
-      this.meDot ??= L.circleMarker([me.lat, me.lng], { radius: 7, color: '#fff', weight: 3, fillColor: '#1b57a6', fillOpacity: 1 }).addTo(this.map);
+      this.meDot ??= L.circleMarker([me.lat, me.lng], { radius: 7, color: '#fff', weight: 3, fillColor: '#b83b5e', fillOpacity: 1 }).addTo(this.map);
       this.meDot.setLatLng([me.lat, me.lng]);
     }
     if (trip) {
-      this.pin ??= L.circleMarker([trip.lat, trip.lng], { radius: 11, color: '#14181f', weight: 4, fillColor: '#ffb224', fillOpacity: 1 }).addTo(this.map);
+      this.pin ??= L.circleMarker([trip.lat, trip.lng], { radius: 11, color: '#2b193d', weight: 4, fillColor: '#f9ed69', fillOpacity: 1 }).addTo(this.map);
       this.pin.setLatLng([trip.lat, trip.lng]);
     } else {
       this.pin?.remove();

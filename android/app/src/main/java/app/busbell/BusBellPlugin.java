@@ -5,7 +5,12 @@ import android.app.NotificationManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.app.Activity;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.provider.ContactsContract;
+import androidx.activity.result.ActivityResult;
+import com.getcapacitor.annotation.ActivityCallback;
 import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
 import android.graphics.drawable.Icon;
@@ -36,6 +41,7 @@ import org.json.JSONObject;
     }
 )
 public class BusBellPlugin extends Plugin {
+    static volatile String pendingMessage = ""; // set by the ring screen's "Tell family" button
     private Store store;
 
     @Override
@@ -118,6 +124,8 @@ public class BusBellPlugin extends Plugin {
         o.put("lead", TrackerService.leadMin);
         o.put("offRoute", TrackerService.offRoute);
         o.put("problem", TrackerService.problem);
+        o.put("pendingMessage", pendingMessage);
+        pendingMessage = "";
         call.resolve(o);
     }
 
@@ -132,6 +140,8 @@ public class BusBellPlugin extends Plugin {
         o.put("notifications", nm.areNotificationsEnabled());
         o.put("battery", c.getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(c.getPackageName()));
         o.put("fullScreen", Build.VERSION.SDK_INT < 34 || nm.canUseFullScreenIntent());
+        o.put("smsPossible", Messages.smsPossible(c));
+        o.put("smsAllowed", Messages.canAutoSms(c));
         call.resolve(o);
     }
 
@@ -216,7 +226,6 @@ public class BusBellPlugin extends Plugin {
         if (o.has("lead")) e.putInt("lead", o.optInt("lead", 10));
         if (o.has("style")) e.putString("style", o.optString("style", "alarm"));
         if (o.has("mapsKey")) e.putString("mapsKey", o.optString("mapsKey", ""));
-        if (o.has("family")) e.putString("family", o.optString("family", ""));
         e.apply();
     }
 
@@ -270,23 +279,69 @@ public class BusBellPlugin extends Plugin {
         else sm.removeAllDynamicShortcuts();
     }
 
+    // ---- Trusted contacts and messages ----
+
+    /** The phone's own contact list; picking one number needs no contacts permission. */
     @PluginMethod
-    public void share(PluginCall call) {
-        shareText(getContext(), call.getString("text", ""));
-        call.resolve();
+    public void pickContact(PluginCall call) {
+        Intent pick = new Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI);
+        startActivityForResult(call, pick, "contactPicked");
     }
 
-    /** Opens WhatsApp to the saved family number, or the phone's share sheet when there is none. */
-    static void shareText(Context c, String text) {
-        String digits = TrackerService.prefs(c).getString("family", "").replaceAll("[^0-9]", "");
-        if (digits.length() == 10) digits = "91" + digits; // an Indian mobile number without +91
-        Intent i;
-        if (!digits.isEmpty()) {
-            i = new Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/" + digits + "?text=" + Uri.encode(text)));
-        } else {
-            i = Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null);
+    @ActivityCallback
+    private void contactPicked(PluginCall call, ActivityResult result) {
+        JSObject o = new JSObject();
+        Intent data = result.getData();
+        if (result.getResultCode() == Activity.RESULT_OK && data != null && data.getData() != null) {
+            String[] columns = { ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER };
+            try (Cursor row = getContext().getContentResolver().query(data.getData(), columns, null, null, null)) {
+                if (row != null && row.moveToFirst()) {
+                    o.put("name", row.getString(0));
+                    o.put("phone", row.getString(1));
+                }
+            }
         }
-        c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        call.resolve(o); // empty when nothing was picked
+    }
+
+    /** phones, text, via: "sms" or "whatsapp". Resolves sent: true when the SMS went out by itself. */
+    @PluginMethod
+    public void sendMessage(PluginCall call) {
+        Context c = getContext();
+        String text = call.getString("text", "");
+        List<String> phones = new ArrayList<>();
+        JSArray list = call.getArray("phones", new JSArray());
+        for (int i = 0; i < list.length(); i++) phones.add(Messages.phone(list.optString(i)));
+        if (phones.isEmpty()) {
+            call.reject("Choose at least one contact.");
+            return;
+        }
+        JSObject o = new JSObject();
+        try {
+            if ("whatsapp".equals(call.getString("via", ""))) {
+                c.startActivity(Messages.whatsApp(c, phones, text));
+            } else if (Messages.canAutoSms(c)) {
+                try {
+                    Messages.sendSms(c, phones, text);
+                    o.put("sent", true);
+                } catch (Exception e) {
+                    c.startActivity(Messages.smsApp(phones, text));
+                }
+            } else {
+                c.startActivity(Messages.smsApp(phones, text));
+            }
+        } catch (android.content.ActivityNotFoundException e) {
+            call.reject("No app on this phone can send that message.");
+            return;
+        }
+        call.resolve(o);
+    }
+
+    /** Test build only: lets SMS go out without opening the SMS app. */
+    @PluginMethod
+    public void allowSms(PluginCall call) {
+        if (Messages.smsPossible(getContext())) getActivity().requestPermissions(new String[] { Manifest.permission.SEND_SMS }, 77);
+        call.resolve();
     }
 
     private boolean has(String permission) {

@@ -15,7 +15,8 @@ import android.widget.TextView;
 
 /** The full screen shown over the lock screen while ringing. */
 public class RingActivity extends Activity {
-    private static final int INK = Color.rgb(20, 24, 31), AMBER = Color.rgb(255, 178, 36), GREY = Color.rgb(52, 60, 74);
+    // "Sunset ride" palette
+    private static final int INK = Color.rgb(43, 25, 61), AMBER = Color.rgb(249, 237, 105), GREY = Color.rgb(106, 44, 112);
     private static RingActivity open;
 
     private TextToSpeech voice;
@@ -78,8 +79,12 @@ public class RingActivity extends Activity {
         LinearLayout page = page(ring, null);
         if (call) speak(ring.getString("name") + ". " + ring.getString("text"));
         if (family) {
-            Button tell = button("Tell family", AMBER, INK);
-            tell.setOnClickListener(v -> BusBellPlugin.shareText(this, share));
+            Button tell = button("Message contacts", AMBER, INK);
+            tell.setOnClickListener(v -> {
+                BusBellPlugin.pendingMessage = share; // the app opens its contact list with this message
+                startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                finish();
+            });
             page.addView(tell);
         }
         Button done = button(call ? "Hang up" : "Done", GREY, Color.WHITE);
@@ -96,9 +101,9 @@ public class RingActivity extends Activity {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setGravity(Gravity.CENTER);
-        page.setBackgroundColor(INK);
+        page.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { INK, GREY }));
         page.setPadding(dp(24), dp(48), dp(24), dp(48));
-        if (heading != null) page.addView(text(heading, 18, Color.rgb(172, 182, 196)));
+        if (heading != null) page.addView(text(heading, 18, Color.rgb(234, 217, 236)));
         page.addView(text(ring.getString("name", ""), 36, AMBER));
         page.addView(text(ring.getString("text", ""), 22, Color.WHITE));
         return page;

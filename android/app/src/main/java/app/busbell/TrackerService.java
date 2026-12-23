@@ -63,7 +63,9 @@ public class TrackerService extends Service implements LocationListener {
     private LocationManager locations;
     private PowerManager.WakeLock wakeLock;
     private Eta eta;
-    private JSONArray after;
+    private JSONArray after, notify;
+    private String notifyText = "";
+    private long tripId;
     private double destLat, destLng;
     private String style = "alarm", mapsKey = "", route = "", shownText = "";
     private boolean pro, warnedOffRoute, warnedPassed;
@@ -154,6 +156,9 @@ public class TrackerService extends Service implements LocationListener {
         mapsKey = pro ? trip.optString("mapsKey", "").trim() : "";
         after = trip.optJSONArray("after");
         if (after == null) after = new JSONArray();
+        notify = trip.optJSONArray("notify");
+        notifyText = trip.optString("notifyText", "");
+        tripId = System.currentTimeMillis();
         JSONArray flat = trip.optJSONArray("path");
         double[] path = new double[flat == null ? 0 : flat.length()];
         for (int i = 0; i < path.length; i++) path[i] = flat.optDouble(i);
@@ -239,7 +244,14 @@ public class TrackerService extends Service implements LocationListener {
         boolean ringNow = wait <= 0 || eta.arrived;
         int mins = ringNow ? (int) Math.round(seconds / 60) : leadMin;
         long when = ringNow ? now : now + (long) (wait * 1000);
-        Bundle r = ring(destName, style, "arrive", arrivalText(mins), "On the bus. About " + Math.max(1, mins) + " min from " + destName + ".");
+        String share = "On the bus. About " + Math.max(1, mins) + " min from " + destName + ".";
+        Bundle r = ring(destName, style, "arrive", arrivalText(mins), share);
+        if (pro && notify != null && notify.length() > 0) {
+            // Pro: tell the chosen contacts when this ring goes off.
+            r.putString("notify", notify.toString());
+            r.putString("notifyText", notifyText.isEmpty() ? share : notifyText.replace("{min}", String.valueOf(Math.max(1, mins))));
+            r.putLong("tripId", tripId);
+        }
         if (!ringIfRunning(this, ALARM_TRIP, when, r)) return;
         ringAt = when;
 

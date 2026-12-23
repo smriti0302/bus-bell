@@ -17,6 +17,8 @@ import android.os.Bundle;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.os.VibrationEffect;
+import java.util.List;
+import org.json.JSONArray;
 import android.os.Vibrator;
 
 /** Started by a system alarm. Rings and vibrates until the person says they're awake, or snoozes (Pro). */
@@ -29,6 +31,7 @@ public class RingService extends Service {
     static volatile boolean ringing;
     static volatile long snoozedUntil;
     static volatile Bundle current = new Bundle();
+    private static long notifiedTrip; // send once per trip, not again on the second ring
 
     private MediaPlayer player;
 
@@ -92,7 +95,49 @@ public class RingService extends Service {
         startForeground(7, n.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
 
         play("call".equals(style) ? RingtoneManager.TYPE_RINGTONE : RingtoneManager.TYPE_ALARM);
+        if (kind.equals("arrive")) notifyContacts(ring);
         return START_NOT_STICKY;
+    }
+
+    /** Pro auto-message. Test build with SMS allowed: sends. Otherwise: a notification, one tap to send. */
+    private void notifyContacts(Bundle ring) {
+        long trip = ring.getLong("tripId", 0);
+        String json = ring.getString("notify", "");
+        if (trip == 0 || trip == notifiedTrip || json.isEmpty() || !TrackerService.isPro(this)) return;
+        notifiedTrip = trip;
+        JSONArray contacts;
+        try {
+            contacts = new JSONArray(json);
+        } catch (Exception e) {
+            return;
+        }
+        List<String> phones = Messages.phones(contacts);
+        if (phones.isEmpty()) return;
+        String text = ring.getString("notifyText", "");
+        String names = Messages.names(contacts);
+
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel("messages", "Messages to contacts", NotificationManager.IMPORTANCE_DEFAULT));
+        Notification.Builder n = new Notification.Builder(this, "messages").setSmallIcon(R.drawable.ic_bell).setAutoCancel(true);
+        if (Messages.canAutoSms(this)) {
+            try {
+                Messages.sendSms(this, phones, text);
+                nm.notify(30, n.setContentTitle("SMS sent to " + names).setContentText(text).build());
+                return;
+            } catch (Exception e) {
+                // no SIM, no signal or blocked: offer the manual way below
+            }
+        }
+        PendingIntent sms = PendingIntent.getActivity(this, 20, Messages.smsApp(phones, text),
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent whatsApp = PendingIntent.getActivity(this, 21, Messages.whatsApp(this, phones, text),
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        nm.notify(30, n.setContentTitle("Tell " + names)
+            .setContentText(text)
+            .setContentIntent(sms)
+            .addAction(new Notification.Action.Builder(null, "Send SMS", sms).build())
+            .addAction(new Notification.Action.Builder(null, "WhatsApp", whatsApp).build())
+            .build());
     }
 
     private PendingIntent action(String name, int id) {
