@@ -18,7 +18,8 @@ jobs:
       - name: Add Google Maps key
         env:
           GOOGLE_MAPS_KEY: ${{ secrets.GOOGLE_MAPS_KEY }}
-        run: node -e "require('fs').writeFileSync('public/maps.json', JSON.stringify({ key: process.env.GOOGLE_MAPS_KEY || '' }))"
+        run: |
+          node -e "require('fs').writeFileSync('public/maps.json', JSON.stringify({ key: process.env.GOOGLE_MAPS_KEY || '' }))"
       - run: npx ng build
       - run: npx cap sync android
       - run: chmod +x gradlew && ./gradlew assembleDebug
