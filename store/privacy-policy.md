@@ -9,8 +9,9 @@ to work out how far you are from your stop. It does not send your location to us
 keep no account or history of your trips.
 
 **When data leaves your phone**
-- **Place search** sends the words you type to the Photon search service (photon.komoot.io).
-- **The map** loads pictures from OpenStreetMap's tile servers, which see your internet address and the map area.
+- **Place search and the map** use Google Maps. The words you type, your approximate position (to show
+  nearby places first) and the map area you view are sent to Google. Google's privacy policy applies:
+  https://policies.google.com/privacy
 - **Live traffic (Pro, optional).** If you enter your own Google Maps key, your current position and your
   destination are sent to Google's Routes service every two minutes during a trip.
 - **Messages to trusted contacts (Pro).** You choose the contacts and the trips. Bus Bell opens your SMS app

@@ -256,27 +256,36 @@
         </ol>
       }
     } @else {
-      <form (submit)="searchPlace($event)">
-        <label for="place">Place, area or bus stop</label>
-        <div class="row">
-          <input id="place" type="search" enterkeyhint="search" autocomplete="off" placeholder="Lalbagh"
-            [value]="placeQuery()" (input)="typePlace($any($event.target).value)" />
-          <button class="secondary" type="submit">Search</button>
-        </div>
-      </form>
-      @if (stopMatches().length || places().length) {
+      <label for="place">Place, address or bus stop</label>
+      <input id="place" type="search" enterkeyhint="search" autocomplete="off" placeholder="Search anywhere"
+        [value]="placeQuery()" (input)="typePlace($any($event.target).value)" />
+      @if (places().length || stopMatches().length) {
         <ul class="list">
           @for (p of places(); track $index) {
-            <li><button (click)="pickPlace(p.name, p.point)"><b>{{ p.name }}</b></button></li>
+            <li>
+              <button (click)="pickSuggestion(p)">
+                <b>{{ p.title }}</b><span>{{ p.sub }}</span>
+                @if (p.km != null) { <em class="go">{{ p.km < 10 ? p.km.toFixed(1) : (p.km | number: '1.0-0') }} km</em> }
+              </button>
+            </li>
           }
           @for (p of stopMatches(); track p.name) {
-            <li><button (click)="pickPlace(p.name, p.point)"><b>{{ p.name }}</b><span>Bus stop</span></button></li>
+            <li><button (click)="pickPlace(p.name, p.point)"><b>{{ p.name }}</b><span>BMTC bus stop</span></button></li>
           }
         </ul>
       }
       @if (placeMessage()) { <p class="quiet">{{ placeMessage() }}</p> }
-      <div #map class="map" aria-label="Map. Tap to choose where you get down."></div>
-      <p class="quiet">Tap the map to pin the exact spot.</p>
+      @if (googleReady() === false) {
+        <p class="note">The map needs a Google Maps key. Bus stop search still works.</p>
+      } @else {
+        <div class="map-wrap">
+          <div #map class="map" aria-label="Map. Move it, or tap a spot, to set where you get down."></div>
+          <svg class="center-pin" viewBox="0 0 40 52" aria-hidden="true">
+            <path d="M20 51C20 51 38 31 38 19A18 18 0 0 0 2 19C2 31 20 51 20 51Z" fill="#f9ed69" stroke="#2b193d" stroke-width="3" />
+            <circle cx="20" cy="19" r="6" fill="#2b193d" />
+          </svg>
+        </div>
+      }
     }
 
     }
@@ -288,6 +297,7 @@
         <p class="note">Already within {{ lead() }} min: it rings right away.</p>
       }
       <div class="save" role="group" aria-label="Save this trip as">
+        @if (!pro()) { <span class="tag">Pro</span> }
         @for (label of ['Home', 'Office']; track label) {
           <button [attr.aria-pressed]="isSaved(label)" (click)="saveTrip(label)">
             <svg viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons[savedIcon(label)]" /></svg>{{ label }}
@@ -296,7 +306,6 @@
         <button [attr.aria-pressed]="isSaved(t.name)" (click)="saveTrip(t.name)">
           <svg viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons['star']" /></svg>Save
         </button>
-        @if (!pro()) { <span class="tag">Pro</span> }
       </div>
       <div class="controls">
         <div class="stepper" role="group" aria-label="Minutes before arrival">

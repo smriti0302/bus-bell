@@ -31,6 +31,19 @@ Copy the APK to the phone, open it, and allow installing from that app when aske
 3. Press **Try the ring**, lock the phone, and wait 5 seconds.
 4. Take one trip awake before relying on it asleep.
 
+## Google Maps (the "A place" tab)
+The map and place search use Google Maps and need a key. Once:
+1. Go to console.cloud.google.com, create a project, and add a billing account (a card is required;
+   normal personal use stays within the monthly free usage).
+2. APIs & Services > Library: enable **Maps JavaScript API** and **Places API (New)**.
+3. APIs & Services > Credentials > Create credentials > API key. Edit it:
+   - Application restrictions: **Websites**, add `https://localhost/*` (the phone app) and `http://localhost:4200/*` (`npm start`).
+   - API restrictions: only **Maps JavaScript API** and **Places API (New)**.
+4. GitHub repo > Settings > Secrets and variables > Actions > New repository secret: `GOOGLE_MAPS_KEY`.
+5. For `npm start` on your computer, create `public/maps.json` containing `{"key": "YOUR_KEY"}` (it is not committed).
+
+Without a key the app still works: bus routes and bus stop search are offline, only the map is hidden.
+
 ## Free and Pro
 Free: bus or place, one ring, alarm or call. Pro (one-time purchase, product ID `pro`): second ring,
 missed-stop rescue, wrong-bus warning, saved Home/Office trips with home screen shortcuts, trusted contacts

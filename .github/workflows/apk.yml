@@ -14,6 +14,11 @@ jobs:
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 21 }
       - run: npm ci
+      # The Google Maps key, from the GOOGLE_MAPS_KEY secret. Without it the app still builds, minus the map.
+      - name: Add Google Maps key
+        env:
+          GOOGLE_MAPS_KEY: ${{ secrets.GOOGLE_MAPS_KEY }}
+        run: node -e "require('fs').writeFileSync('public/maps.json', JSON.stringify({ key: process.env.GOOGLE_MAPS_KEY || '' }))"
       - run: npx ng build
       - run: npx cap sync android
       - run: chmod +x gradlew && ./gradlew assembleDebug

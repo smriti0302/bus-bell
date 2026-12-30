@@ -3,7 +3,8 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "types": []
+    "outDir": "./out-tsc/app",
+    "types": ["google.maps"]
   },
   "include": [
     "src/**/*.ts"

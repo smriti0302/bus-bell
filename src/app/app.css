@@ -74,7 +74,11 @@ footer .tabs button[aria-pressed='true'] { background: var(--accent); color: var
 .stops button:disabled { color: var(--soft); cursor: default; }
 .stops .picked button { background: var(--card); font-weight: 600; }
 
-.map { height: 320px; border-radius: 12px; background: var(--line); z-index: 0; }
+.map-wrap { position: relative; }
+.map { height: 340px; border-radius: 14px; background: var(--line); overflow: hidden; }
+/* The tip of the pin marks the middle of the map */
+.center-pin { position: absolute; left: 50%; top: 50%; width: 34px; height: 44px; transform: translate(-50%, -100%); pointer-events: none;
+  filter: drop-shadow(0 3px 3px rgb(43 25 61 / 0.35)); }
 
 details { border-top: 1px solid var(--line); padding-top: 4px; }
 summary { font-weight: 600; min-height: 48px; display: list-item; align-content: center; }
@@ -222,3 +226,6 @@ svg { fill: currentColor; flex: none; }
 .hint { display: flex; align-items: center; gap: 8px; color: var(--soft); }
 .hint svg { width: 20px; height: 20px; color: var(--accent); }
 .row-text .tag { justify-self: start; margin: 2px 0 0; }
+.save { flex-wrap: nowrap; gap: 6px; }
+.save .tag { margin-left: 0; }
+.save button { padding: 0 11px; gap: 4px; font-size: 16px; white-space: nowrap; }

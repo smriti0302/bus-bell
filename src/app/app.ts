@@ -1,14 +1,13 @@
-import { DatePipe } from '@angular/common';
+import { DatePipe, DecimalPipe } from '@angular/common';
 import { ICONS } from './icons';
+import { Suggestion, loadGoogle, locate, newSession, suggest } from './maps';
 import { Component, ElementRef, Injector, afterNextRender, computed, effect, inject, signal, viewChild } from '@angular/core';
-import * as L from 'leaflet';
 import { Checks, PhoneChecks, ProState, RingStyle, StartOptions, Status, bell, onPhone } from './bell';
 import {
   Contact, Point, RouteMatch, SavedTrip, Stop, Trip, estimateMinutes, findRoutes, findStops, loadBuses, metres, nearestIndex, routeStops,
 } from './buses';
 
 const BENGALURU: Point = { lat: 12.9766, lng: 77.5713 };
-const TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 
 function saved<T>(key: string, fallback: T): T {
   try {
@@ -23,7 +22,7 @@ function save(key: string, value: unknown) {
 
 @Component({
   selector: 'app-root',
-  imports: [DatePipe],
+  imports: [DatePipe, DecimalPipe],
   templateUrl: './app.html',
   styleUrl: './app.css',
 })
@@ -43,8 +42,12 @@ export class App {
   readonly route = signal<RouteMatch | null>(null);
   readonly showEarlier = signal(false);
   readonly placeQuery = signal('');
-  readonly places = signal<{ name: string; point: Point }[]>([]);
+  readonly places = signal<Suggestion[]>([]);
   readonly placeMessage = signal('');
+  readonly googleReady = signal<boolean | null>(null); // null while loading
+  private session?: google.maps.places.AutocompleteSessionToken;
+  private searchTimer?: ReturnType<typeof setTimeout>;
+  private searchCount = 0;
   readonly trip = signal<Trip | null>(null);
   readonly recents = signal<Trip[]>(saved('recents', []));
   readonly savedTrips = signal<SavedTrip[]>(saved('savedTrips', []));
@@ -113,9 +116,9 @@ export class App {
   ];
 
   private readonly mapBox = viewChild<ElementRef<HTMLElement>>('map');
-  private map?: L.Map;
-  private pin?: L.CircleMarker;
-  private meDot?: L.CircleMarker;
+  private map?: google.maps.Map;
+  private meDot?: google.maps.Circle;
+  private movedByHand = false;
 
   constructor() {
     loadBuses().then(
@@ -140,7 +143,8 @@ export class App {
     effect(() => save('savedTrips', this.savedTrips()));
     effect(() => bell.saveTrips({ items: this.savedTrips().map((s) => ({ label: s.label, trip: this.withMessage(s.trip, s) })) }));
     effect(() => bell.saveSettings({ lead: this.lead(), style: this.style(), mapsKey: this.mapsKey() }));
-    effect(() => this.drawMap(this.mapBox()?.nativeElement, this.me(), this.trip()));
+    loadGoogle().then((ok) => this.googleReady.set(ok));
+    effect(() => this.drawMap(this.mapBox()?.nativeElement, this.googleReady(), this.me(), this.trip()));
 
     bell.proStatus().then((p) => this.proState.set(p));
     bell.addListener('pro', (p) => this.proState.set(p));
@@ -208,35 +212,37 @@ export class App {
     return !!t && t.destAlong === this.stops()[i].metres && t.name === this.stops()[i].name;
   }
 
+  /** Google suggestions as you type, nearest first. Bus stops show alongside and work offline. */
   typePlace(text: string) {
     this.placeQuery.set(text);
-    this.places.set([]);
     this.placeMessage.set('');
+    clearTimeout(this.searchTimer);
+    const q = text.trim();
+    if (q.length < 3 || !this.googleReady()) {
+      this.places.set([]);
+      return;
+    }
+    this.searchTimer = setTimeout(async () => {
+      const mine = ++this.searchCount;
+      try {
+        this.session ??= await newSession();
+        const found = await suggest(q, this.me(), this.session);
+        if (mine !== this.searchCount) return; // a newer search is on its way
+        this.places.set(found);
+        this.placeMessage.set(found.length || this.stopMatches().length ? '' : 'Nothing found. Move the map to the spot instead.');
+      } catch {
+        if (mine === this.searchCount) this.placeMessage.set('Place search needs internet. Bus stops still work.');
+      }
+    }, 300);
   }
 
-  /** Runs only when you press search, to stay within the free search service's fair-use rules. */
-  async searchPlace(event: Event) {
-    event.preventDefault();
-    const q = this.placeQuery().trim();
-    if (!q) return;
-    this.placeMessage.set('Searching');
+  async pickSuggestion(s: Suggestion) {
     try {
-      const url = new URL('https://photon.komoot.io/api/');
-      url.search = new URLSearchParams({
-        q, limit: '6', lat: String(BENGALURU.lat), lon: String(BENGALURU.lng), bbox: '77.2,12.6,78.0,13.4',
-      }).toString();
-      const res = await fetch(url);
-      if (!res.ok) throw new Error();
-      const data = await res.json();
-      const places = data.features.map((f: any) => ({
-        name: [...new Set([f.properties.name, f.properties.street, f.properties.district ?? f.properties.city])]
-          .filter(Boolean).join(', '),
-        point: { lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0] },
-      }));
-      this.places.set(places);
-      this.placeMessage.set(places.length ? '' : 'Nothing found. Try another name, or tap the spot on the map.');
+      const point = await locate(s);
+      this.session = undefined; // the lookup ends this search session
+      this.pickPlace(s.title, point);
     } catch {
-      this.placeMessage.set('Place search needs internet. Bus stops above still work, or tap the map.');
+      this.placeMessage.set('Could not get that place. Check your internet.');
     }
   }
 
@@ -244,7 +250,9 @@ export class App {
     this.trip.set({ title: 'Place', name, lat: p.lat, lng: p.lng, path: [] });
     this.places.set([]);
     this.placeQuery.set('');
-    this.map?.setView([p.lat, p.lng], 15);
+    this.movedByHand = false;
+    this.map?.panTo(p);
+    this.map?.setZoom(16);
   }
 
   pickRecent(t: Trip) {
@@ -495,28 +503,41 @@ export class App {
     return Math.min(100, Math.max(0, 100 * (1 - secondsLeft / this.longestEta())));
   }
 
-  private drawMap(box: HTMLElement | undefined, me: Point | null, trip: Trip | null) {
-    if (!box) {
-      this.map?.remove();
-      this.map = this.pin = this.meDot = undefined;
+  /**
+   * Google map with a fixed pin in the middle: move the map under the pin (or tap a spot) to choose
+   * exactly where you get down. Your position shows as a dot.
+   */
+  private drawMap(box: HTMLElement | undefined, ready: boolean | null, me: Point | null, trip: Trip | null) {
+    if (!box || !ready) {
+      this.map = this.meDot = undefined;
       return;
     }
-    if (!this.map) {
+    if (!this.map || this.map.getDiv() !== box) {
       const at = trip ?? me ?? BENGALURU;
-      this.map = L.map(box, { zoomControl: false }).setView([at.lat, at.lng], 13);
-      L.tileLayer(TILES, { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(this.map);
-      this.map.on('click', (e) => this.trip.set({ title: 'Place', name: 'Pinned spot', lat: e.latlng.lat, lng: e.latlng.lng, path: [] }));
+      this.map = new google.maps.Map(box, {
+        center: at, zoom: trip ? 16 : 14, disableDefaultUI: true, zoomControl: true, clickableIcons: false,
+        gestureHandling: 'greedy', keyboardShortcuts: false,
+      });
+      this.meDot = undefined;
+      this.map.addListener('dragstart', () => (this.movedByHand = true));
+      this.map.addListener('click', (e: google.maps.MapMouseEvent) => {
+        if (!e.latLng) return;
+        this.movedByHand = true;
+        this.map!.panTo(e.latLng);
+      });
+      this.map.addListener('idle', () => {
+        if (!this.movedByHand) return;
+        this.movedByHand = false;
+        const c = this.map!.getCenter()!;
+        this.trip.set({ title: 'Place', name: 'Pinned spot', lat: c.lat(), lng: c.lng(), path: [] });
+      });
     }
     if (me) {
-      this.meDot ??= L.circleMarker([me.lat, me.lng], { radius: 7, color: '#fff', weight: 3, fillColor: '#b83b5e', fillOpacity: 1 }).addTo(this.map);
-      this.meDot.setLatLng([me.lat, me.lng]);
-    }
-    if (trip) {
-      this.pin ??= L.circleMarker([trip.lat, trip.lng], { radius: 11, color: '#2b193d', weight: 4, fillColor: '#f9ed69', fillOpacity: 1 }).addTo(this.map);
-      this.pin.setLatLng([trip.lat, trip.lng]);
-    } else {
-      this.pin?.remove();
-      this.pin = undefined;
+      this.meDot ??= new google.maps.Circle({
+        map: this.map, radius: 18, clickable: false, zIndex: 2,
+        fillColor: '#b83b5e', fillOpacity: 1, strokeColor: '#ffffff', strokeWeight: 3,
+      });
+      this.meDot.setCenter(me);
     }
   }
 }
