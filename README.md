@@ -46,7 +46,7 @@ Without a key the app still works: bus routes and bus stop search are offline, o
 
 ## Free and Pro
 Free: bus or place, one ring, alarm or call. Pro (one-time purchase, product ID `pro`): second ring,
-missed-stop rescue, wrong-bus warning, saved Home/Office trips with home screen shortcuts, trusted contacts
+missed-stop rescue, wrong-bus warning, Home and Office cards (tap to start; ⋯ to change, message people, add to home screen or remove), trusted contacts
 (message some or all by SMS or WhatsApp, and per saved trip a message when the alarm rings), live traffic.
 
 **Automatic SMS is in the test APK only.** Google Play lets only default SMS apps hold the SEND_SMS

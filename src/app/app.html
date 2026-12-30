@@ -63,6 +63,8 @@
         <p class="led name">Settings</p>
       } @else if (t) {
         <p class="led name">@if (t.path.length) { {{ t.title }}: }{{ t.name }}</p>
+      } @else if (choosingFor()) {
+        <p class="led name">Set your {{ choosingFor() }}</p>
       } @else {
         <p class="led name">Where do you get down?</p>
       }
@@ -158,24 +160,6 @@
             </ul>
           }
 
-          @if (savedTrips().length) {
-            <h3>Saved trips</h3>
-            <ul class="rows">
-              @for (r of savedTrips(); track r.label; let i = $index) {
-                <li>
-                  <svg class="ico" viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons[savedIcon(r.label)]" /></svg>
-                  <span class="row-text"><b>{{ r.label }}</b><small>
-                    <svg viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons['forum']" /></svg>{{ autoNames(r) }}</small></span>
-                  <span class="icon-buttons">
-                    <button (click)="openAuto(i)" aria-label="Who to message when the alarm rings"><svg viewBox="0 -960 960 960"><path [attr.d]="icons['group']" /></svg></button>
-                    <button (click)="pinSaved(i)" aria-label="Add to home screen"><svg viewBox="0 -960 960 960"><path [attr.d]="icons['add_home']" /></svg></button>
-                    <button (click)="removeSaved(i)" aria-label="Remove saved trip"><svg viewBox="0 -960 960 960"><path [attr.d]="icons['delete']" /></svg></button>
-                  </span>
-                </li>
-              }
-            </ul>
-          }
-
           <h3>Live traffic</h3>
           <div class="key-field">
             <svg class="ico" viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons['key']" /></svg>
@@ -187,14 +171,35 @@
       <p class="credit">Bus routes: BMTC via Vonter/bmtc-gtfs, ODbL, {{ dataDate() }}</p>
     } @else {
       <!-- ===== Choose a trip ===== -->
-      @if (savedTrips().length && !t && !busQuery() && !placeQuery()) {
+      @if (choosingFor(); as c) {
+        <div class="choosing" role="status">
+          <svg viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons[savedIcon(c)]" /></svg>
+          <p>Search for your <b>{{ c }}</b>, or move the map so the pin is on it.</p>
+          <button class="link" (click)="cancelChoosing()">Cancel</button>
+        </div>
+      } @else if (!t && !busQuery() && !placeQuery()) {
         <div class="saved-cards">
-          @for (r of savedTrips(); track r.label) {
-            <button class="saved-card" (click)="startSaved(r)" [attr.aria-label]="'Start ' + r.label + ', ' + r.trip.name">
-              <svg viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons[savedIcon(r.label)]" /></svg>
-              <b>{{ r.label }}</b>
-              <span>{{ r.trip.name }}</span>
-            </button>
+          @for (label of slots; track label) {
+            @let s = slot(label);
+            @if (s) {
+              <div class="saved-card">
+                <button class="saved-go" (click)="startSaved(s)" [attr.aria-label]="'Start trip to ' + label + ', ' + s.trip.name">
+                  <svg viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons[savedIcon(label)]" /></svg>
+                  <b>{{ label }}</b>
+                  <span>{{ s.trip.name }}</span>
+                  <small>Tap to start</small>
+                </button>
+                <button class="saved-more" (click)="openSlotMenu(label)" [attr.aria-label]="label + ' options'">
+                  <svg viewBox="0 -960 960 960"><path [attr.d]="icons['more_horiz']" /></svg>
+                </button>
+              </div>
+            } @else {
+              <button class="saved-card empty" (click)="startChoosing(label)">
+                <svg viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons['add']" /></svg>
+                <b>Set {{ label }}</b>
+                <span>@if (!pro()) { <span class="tag">Pro</span> } One tap next time</span>
+              </button>
+            }
           }
         </div>
       }
@@ -256,7 +261,7 @@
         </ol>
       }
     } @else {
-      <label for="place">Place, address or bus stop</label>
+      <label for="place">{{ choosingFor() ? 'Place or address' : 'Place, address or bus stop' }}</label>
       <input id="place" type="search" enterkeyhint="search" autocomplete="off" placeholder="Search anywhere"
         [value]="placeQuery()" (input)="typePlace($any($event.target).value)" />
       @if (places().length || stopMatches().length) {
@@ -296,17 +301,11 @@
       @if (minutesAway() !== null && minutesAway()! <= lead()) {
         <p class="note">Already within {{ lead() }} min: it rings right away.</p>
       }
-      <div class="save" role="group" aria-label="Save this trip as">
-        @if (!pro()) { <span class="tag">Pro</span> }
-        @for (label of ['Home', 'Office']; track label) {
-          <button [attr.aria-pressed]="isSaved(label)" (click)="saveTrip(label)">
-            <svg viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons[savedIcon(label)]" /></svg>{{ label }}
-          </button>
-        }
-        <button [attr.aria-pressed]="isSaved(t.name)" (click)="saveTrip(t.name)">
-          <svg viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons['star']" /></svg>Save
+      @if (choosingFor(); as c) {
+        <button class="primary with-icon" (click)="saveSlot()">
+          <svg viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons[savedIcon(c)]" /></svg>Save as {{ c }}
         </button>
-      </div>
+      } @else {
       <div class="controls">
         <div class="stepper" role="group" aria-label="Minutes before arrival">
           <button (click)="changeLead(-1)" aria-label="One minute less">&minus;</button>
@@ -319,6 +318,7 @@
         </div>
       </div>
       <button class="primary" [disabled]="starting()" (click)="start()">Wake me before this stop</button>
+      }
     </footer>
   }
 
@@ -374,9 +374,12 @@
   <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="msg-title">
     <div class="sheet-head">
       <h2 id="msg-title" class="sheet-title">
-        @if (sh.mode === 'send') { Message } @else {
-          <svg viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons[savedIcon(savedTrips()[sh.index].label)]" /></svg>
-          When the alarm rings
+        @if (sh.mode === 'send') { Message } @else if (sh.mode === 'slot') {
+          <svg viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons[savedIcon(sh.label)]" /></svg>
+          {{ sh.label }}: {{ slot(sh.label)?.trip?.name }}
+        } @else {
+          <svg viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons[savedIcon(sh.label)]" /></svg>
+          {{ sh.fresh ? 'Saved! Tell anyone when it rings?' : 'Who gets a message' }}
         }
       </h2>
       <button class="icon-close" (click)="sheet.set(null)" aria-label="Close">
@@ -384,6 +387,23 @@
       </button>
     </div>
 
+    @if (sh.mode === 'slot') {
+      @let st = slot(sh.label);
+      <ul class="rows">
+        <li><button class="row-button" (click)="startChoosing($any(sh.label))">
+          <svg class="ico" viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons['edit']" /></svg>
+          <span class="row-text">Change stop</span></button></li>
+        <li><button class="row-button" (click)="openAuto(sh.label)">
+          <svg class="ico" viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons['forum']" /></svg>
+          <span class="row-text">Message when the alarm rings<small>{{ st ? autoNames(st) : '' }}</small></span></button></li>
+        <li><button class="row-button" (click)="pinSlot(sh.label)">
+          <svg class="ico" viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons['add_home']" /></svg>
+          <span class="row-text">Add to phone's home screen</span></button></li>
+        <li><button class="row-button danger" (click)="removeSlot(sh.label)">
+          <svg class="ico" viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons['delete']" /></svg>
+          <span class="row-text">Remove {{ sh.label }}</span></button></li>
+      </ul>
+    } @else {
     <div class="people" role="group" aria-label="Who">
       @if (contacts().length > 1) {
         <button class="person" [attr.aria-pressed]="allPicked()" (click)="pickAll()">
@@ -415,13 +435,14 @@
         </button>
       </div>
     } @else {
-      @let st = savedTrips()[sh.index];
-      <p class="bubble">{{ st.label === 'Home' ? 'Almost home! About 10 min away.' : 'On the bus. About 10 min from ' + st.trip.name + '.' }}</p>
+      <p class="bubble">{{ sh.label === 'Home' ? 'Almost home! About 10 min away.' : 'On the bus. About 10 min from ' + (slot(sh.label)?.trip?.name ?? '') + '.' }}</p>
       <p class="hint">
         <svg viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons[checks()?.smsAllowed ? 'bolt' : 'notifications_active']" /></svg>
         {{ checks()?.smsAllowed ? 'Sends by SMS on its own' : 'One tap from a notification' }}
       </p>
-      <button class="primary" (click)="saveAuto()">Save</button>
+      <button class="primary" (click)="saveAuto()">{{ sh.fresh ? 'Done' : 'Save' }}</button>
+      @if (sh.fresh) { <button class="link center" (click)="sheet.set(null)">Skip, no messages</button> }
+    }
     }
     @if (sheetMessage()) { <p class="note" role="status">{{ sheetMessage() }}</p> }
   </section>

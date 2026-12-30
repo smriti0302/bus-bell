@@ -50,7 +50,10 @@ export class App {
   private searchCount = 0;
   readonly trip = signal<Trip | null>(null);
   readonly recents = signal<Trip[]>(saved('recents', []));
-  readonly savedTrips = signal<SavedTrip[]>(saved('savedTrips', []));
+  // Two fixed slots, Home and Office. Older custom saved trips are dropped.
+  readonly slots = ['Home', 'Office'] as const;
+  readonly savedTrips = signal<SavedTrip[]>(saved<SavedTrip[]>('savedTrips', []).filter((s) => s.label === 'Home' || s.label === 'Office'));
+  readonly choosingFor = signal<'Home' | 'Office' | null>(null); // picking the stop for this slot
 
   // Settings
   readonly lead = signal<number>(saved('lead', 10));
@@ -90,7 +93,7 @@ export class App {
   });
 
   readonly matches = computed(() => (this.busesReady() ? findRoutes(this.busQuery(), this.me()) : []));
-  readonly stopMatches = computed(() => (this.busesReady() ? findStops(this.placeQuery()) : []));
+  readonly stopMatches = computed(() => (this.busesReady() && !this.choosingFor() ? findStops(this.placeQuery()) : []));
   readonly stops = computed<Stop[]>(() => (this.route() ? routeStops(this.route()!) : []));
   /** The stop you are at now, or -1 when you are not near this route. */
   readonly hereIndex = computed(() => {
@@ -174,11 +177,13 @@ export class App {
     // Each page opens at its top, once Angular has drawn it.
     afterNextRender(() => document.querySelector('main')?.scrollTo(0, 0), { injector: this.injector });
     if (mode === 'settings') {
+      if (this.choosingFor()) this.cancelChoosing();
       this.page.set('settings');
       this.readChecks();
       return;
     }
     if (mode === this.page()) return;
+    if (this.choosingFor()) this.cancelChoosing();
     this.page.set(mode);
     this.trip.set(null);
     this.error.set('');
@@ -302,7 +307,8 @@ export class App {
     if (!t || !this.needPro('saved')) return;
     this.savedTrips.update((list) => {
       const old = list.find((s) => s.label === label);
-      return [{ label, trip: t, notify: old?.notify }, ...list.filter((s) => s.label !== label)].slice(0, 4);
+      return [...list.filter((s) => s.label !== label), { label, trip: t, notify: old?.notify }]
+        .sort((a, b) => (a.label === 'Home' ? -1 : b.label === 'Home' ? 1 : 0));
     });
   }
 
@@ -312,15 +318,56 @@ export class App {
     this.start(s.trip);
   }
 
-  removeSaved(i: number) {
-    this.savedTrips.update((list) => list.filter((_, n) => n !== i));
+  slot(label: string): SavedTrip | undefined {
+    return this.savedTrips().find((s) => s.label === label);
   }
 
-  async pinSaved(i: number) {
+  /** Step 1 of setting Home or Office: pick the stop the usual way, with a banner saying what for. */
+  startChoosing(label: 'Home' | 'Office') {
+    if (!this.needPro('saved')) return;
+    this.sheet.set(null);
+    this.choosingFor.set(label);
+    this.trip.set(null);
+    this.route.set(null);
+    this.busQuery.set('');
+    this.placeQuery.set('');
+    this.places.set([]);
+    this.page.set('place'); // Home and Office are chosen on the Google map
+  }
+
+  cancelChoosing() {
+    this.choosingFor.set(null);
+    this.trip.set(null);
+  }
+
+  /** Step 2: save it, then offer to message people when that trip's alarm rings. */
+  saveSlot() {
+    const label = this.choosingFor();
+    if (!label || !this.trip()) return;
+    this.saveTrip(label);
+    this.choosingFor.set(null);
+    this.trip.set(null);
+    this.route.set(null);
+    this.busQuery.set('');
+    this.placeQuery.set('');
+    this.openAuto(label, true);
+  }
+
+  openSlotMenu(label: string) {
+    this.sheet.set({ mode: 'slot', label });
+  }
+
+  removeSlot(label: string) {
+    this.savedTrips.update((list) => list.filter((s) => s.label !== label));
+    this.sheet.set(null);
+  }
+
+  async pinSlot(label: string) {
     try {
-      await bell.pinTrip({ index: i });
+      await bell.pinTrip({ index: this.savedTrips().findIndex((s) => s.label === label) });
+      this.sheet.set(null);
     } catch (e) {
-      this.error.set((e as Error).message);
+      this.sheetMessage.set((e as Error).message);
     }
   }
 
@@ -331,7 +378,9 @@ export class App {
 
   // ---- Trusted contacts and messages ----
 
-  readonly sheet = signal<{ mode: 'send'; text: string } | { mode: 'auto'; index: number } | null>(null);
+  readonly sheet = signal<
+    { mode: 'send'; text: string } | { mode: 'auto'; label: string; fresh?: boolean } | { mode: 'slot'; label: string } | null
+  >(null);
   readonly picked = signal<string[]>([]); // phone numbers ticked in the sheet
   readonly sheetMessage = signal('');
   readonly allPicked = computed(() => this.contacts().length > 0 && this.picked().length === this.contacts().length);
@@ -362,11 +411,11 @@ export class App {
     this.sheet.set({ mode: 'send', text });
   }
 
-  openAuto(index: number) {
+  openAuto(label: string, fresh = false) {
     if (!this.needPro('contacts')) return;
-    this.picked.set((this.savedTrips()[index].notify ?? []).map((c) => c.phone));
+    this.picked.set((this.slot(label)?.notify ?? []).map((c) => c.phone));
     this.sheetMessage.set('');
-    this.sheet.set({ mode: 'auto', index });
+    this.sheet.set({ mode: 'auto', label, fresh });
   }
 
   togglePick(phone: string) {
@@ -399,7 +448,7 @@ export class App {
     const sh = this.sheet();
     if (sh?.mode !== 'auto') return;
     const notify = this.contacts().filter((c) => this.picked().includes(c.phone));
-    this.savedTrips.update((list) => list.map((s, i) => (i === sh.index ? { ...s, notify } : s)));
+    this.savedTrips.update((list) => list.map((s) => (s.label === sh.label ? { ...s, notify } : s)));
     this.sheet.set(null);
   }
 
