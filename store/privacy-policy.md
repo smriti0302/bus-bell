@@ -9,6 +9,7 @@ to work out how far you are from your stop. It does not send your location to us
 keep no account or history of your trips.
 
 **When data leaves your phone**
+
 - **Place search and the map** use Google Maps. The words you type, your approximate position (to show
   nearby places first) and the map area you view are sent to Google. Google's privacy policy applies:
   https://policies.google.com/privacy
@@ -24,4 +25,4 @@ Uninstalling Bus Bell deletes them.
 
 Bus route data: BMTC via github.com/Vonter/bmtc-gtfs, under the Open Database License.
 
-Contact: <your email address>
+Contact: smriti030202@gmail.com
