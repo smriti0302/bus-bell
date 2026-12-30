@@ -168,6 +168,16 @@
           </div>
         </div>
       </section>
+      <ul class="rows">
+        <li>
+          <!-- Opens in the phone's browser: Capacitor sends links outside the app there. -->
+          <a class="row-button" [href]="privacyUrl">
+            <svg class="ico" viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons['policy']" /></svg>
+            <span class="row-text">Privacy policy</span>
+            <svg class="ico" viewBox="0 -960 960 960" aria-hidden="true"><path [attr.d]="icons['open_in_new']" /></svg>
+          </a>
+        </li>
+      </ul>
       <p class="credit">Bus routes: BMTC via Vonter/bmtc-gtfs, ODbL, {{ dataDate() }}</p>
     } @else {
       <!-- ===== Choose a trip ===== -->

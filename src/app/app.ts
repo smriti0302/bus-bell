@@ -7,6 +7,7 @@ import {
   Contact, Point, RouteMatch, SavedTrip, Stop, Trip, estimateMinutes, findRoutes, findStops, loadBuses, metres, nearestIndex, routeStops,
 } from './buses';
 
+const PRIVACY_URL = 'https://gist.github.com/smriti0302/d8074c8f2cc1f5ba173c8f822fb556b3';
 const BENGALURU: Point = { lat: 12.9766, lng: 77.5713 };
 
 function saved<T>(key: string, fallback: T): T {
@@ -30,6 +31,7 @@ export class App {
   readonly onPhone = onPhone;
   readonly Math = Math;
   readonly icons = ICONS;
+  readonly privacyUrl = PRIVACY_URL;
   private readonly injector = inject(Injector);
 
   // Choosing

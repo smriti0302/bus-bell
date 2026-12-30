@@ -1,16 +1,15 @@
 # Bus Bell privacy policy
 
-Last updated: 18 December 2026
+Last updated: 30 December 2026
 
 Bus Bell rings your phone before you reach your bus stop or chosen place.
 
-**Location.** Bus Bell uses your precise location only while a trip is running, and only on your phone,
-to work out how far you are from your stop. It does not send your location to us. We have no server and
-keep no account or history of your trips.
+**Location.** Bus Bell uses your precise location while a trip is running, on your phone, to work out how
+far you are from your stop, and when you search for a place (see below). It never sends your location to
+us: we have no server and keep no account or history of your trips.
 
 **When data leaves your phone**
-
-- **Place search and the map** use Google Maps. The words you type, your approximate position (to show
+- **Place search and the map** use Google Maps. The words you type, your current position (to show
   nearby places first) and the map area you view are sent to Google. Google's privacy policy applies:
   https://policies.google.com/privacy
 - **Live traffic (Pro, optional).** If you enter your own Google Maps key, your current position and your
